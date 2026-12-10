@@ -133,6 +133,11 @@ describe("advice before transmission", () => {
     expect(advice).toMatchObject({ kind: "greeting_only", estimatedSavingRm: 0 });
     expect(advice.adviceId).toMatch(/^adv-/);
     expect(rows("C-1004")).toEqual([]);
+    // With no reply_interventions rows, the audit rows keep the original, the recommendation and the final text.
+    expect(audits("chat.optimization_advised").at(-1)).toMatchObject({ adviceId: advice.adviceId, original: "Hello!", recommendation: advice.recommendation });
+    const r = await send({ text: "Hello!", advice: { adviceId: advice.adviceId, choice: "original" } }, undefined, "C-1004");
+    expect(audits("chat.optimization_decided").at(-1)).toEqual({ adviceId: advice.adviceId, kind: "greeting_only", choice: "original", outcome: "estimated", approved: false, messageId: r.message!.id, original: "Hello!", recommendation: advice.recommendation, finalText: "Hello!" });
+    expect(rows("C-1004")).toEqual([]);
   });
 
   it("the composer advisory for a waiting note says nothing is held in recommend mode", async () => {

@@ -698,7 +698,7 @@ export class Engine {
     throw new HttpError(409, message, BurstSettlingError.parse({ code: "burst_settling", message, settlesAt: burst.settlesAt, count: burst.count }));
   }
 
-  /** 5.7: the advice for a draft, kept in reply_interventions (WhatsApp) and the chat state until the agent decides. Null when none applies. */
+  /** 5.7: the advice for a draft, kept in reply_interventions (WhatsApp) or the audit row (Live Chat), and the chat state until the agent decides. Null when none applies. */
   private adviseOptimization(chat: ChatRow, text: string, actor: string, now: Date): OptimizationAdvice | null {
     const draft = adviseDraft(this.ctx, chat, text, stateOf(this.mustChat(chat.id)).suggestion, now);
     if (!draft) return null;
@@ -706,7 +706,9 @@ export class Engine {
     const id = loggedChannel(this.ctx, chat) ? `${LIVE_INTERVENTION_PREFIX}${randomUUID()}` : `adv-${randomUUID()}`;
     logIntervention(this.ctx, chat, { id, kind: "optimization_advised", rule: draft.kind, originals: [text], finalText: null, recommendation: draft.recommendation, adviceId: id, actorId: actor, at });
     patchState(this.ctx.db, chat.id, { advice: { id, kind: draft.kind, original: text, recommendation: draft.recommendation, substantive: draft.substantive, at } });
-    this.audit(actor, "chat.optimization_advised", chat.id, { adviceId: id, kind: draft.kind, substantive: draft.substantive, recommended: !!draft.recommendation, preserved: draft.preserved.length, length: text.length });
+    // Channels without reply_interventions rows (Live Chat) keep the original and the recommendation in the audit row instead (redacted).
+    const texts = loggedChannel(this.ctx, chat) ? {} : { original: text, recommendation: draft.recommendation };
+    this.audit(actor, "chat.optimization_advised", chat.id, { adviceId: id, kind: draft.kind, substantive: draft.substantive, recommended: !!draft.recommendation, preserved: draft.preserved.length, length: text.length, ...texts });
     return OptimizationAdvice.parse({ adviceId: id, ...draft });
   }
 
@@ -733,7 +735,8 @@ export class Engine {
     const outcome = choice === "original" ? "estimated" : "confirmed";
     const approved = choice === "recommended" && advice.substantive;
     logIntervention(this.ctx, chat, { kind, rule: advice.kind, originals: [advice.original], finalText, recommendation: advice.recommendation, adviceId: advice.id, avoided: outcome === "confirmed" ? 1 : 0, outcome, approvedBy: approved ? actor : null, approvedAt: approved ? at : null, actorId: actor, at });
-    this.audit(actor, "chat.optimization_decided", chat.id, { adviceId: advice.id, kind: advice.kind, choice, outcome, approved, messageId });
+    const texts = loggedChannel(this.ctx, chat) ? {} : { original: advice.original, recommendation: advice.recommendation, finalText };
+    this.audit(actor, "chat.optimization_decided", chat.id, { adviceId: advice.id, kind: advice.kind, choice, outcome, approved, messageId, ...texts });
   }
 
   /**
