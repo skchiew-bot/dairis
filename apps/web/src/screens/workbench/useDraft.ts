@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AirisPanel, ArticulatedSend, ArticulatorCheck, ArticulatorStyle, DraftAdvisories, NextStepFlag } from "@dairis/contracts";
+import type { AirisPanel, ArticulatedSend, ArticulatorCheck, ArticulatorStyle, DraftAdvisories, NextStepFlag, ResponseValidation } from "@dairis/contracts";
 import { adviseDraft, checkDraft } from "../../api/client";
 import { blockView, canSend, edit, initialDraft, receive, sendBlockedBy, startRewriteCheck, useRewriteFlag, type Block, type DraftState } from "./draft";
 
@@ -23,6 +23,8 @@ export function useDraft(chatId: string, panel: AirisPanel | null, busy: boolean
 
   const setText = useCallback((text: string) => apply(edit(ref.current, text)), [apply]);
 
+  /** Response validation (5.6) from the last draft check, with the chat and text it ran on. */
+  const [checked, setChecked] = useState<{ chatId: string; text: string; validation: ResponseValidation | null } | null>(null);
   /** Use Rewrite: puts the rewrite in the composer and asks the API to check it. Never sends. */
   const applyRewrite = useCallback(async (rewrite: string) => {
     const { state, request } = startRewriteCheck(ref.current, rewrite);
@@ -30,6 +32,7 @@ export function useDraft(chatId: string, panel: AirisPanel | null, busy: boolean
     apply(state);
     const r = await checkDraft(request.chatId, request.text);
     const outcome = r.ok ? { result: r.data.check.result, reason: r.data.check.reason, rewrite: r.data.check.rewrite } : { result: "error" as const };
+    if (r.ok) setChecked({ chatId: request.chatId, text: request.text, validation: r.data.validation });
     apply(receive(ref.current, request, outcome));
   }, [apply]);
 
@@ -80,6 +83,8 @@ export function useDraft(chatId: string, panel: AirisPanel | null, busy: boolean
     text: draft.text,
     setText,
     applyRewrite,
+    /** The draft check's validation for this chat (5.6); the composer keeps it beside the text it ran on. */
+    checked: checked && checked.chatId === chatId ? checked : null,
     advisories,
     nextStep,
     nextStepAnswered,

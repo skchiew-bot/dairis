@@ -6,6 +6,7 @@ import { Tile, Unavailable } from "../shared/Parts";
 import { whenLabel, type Loadable } from "../shared/load";
 import { barPercent, formatCount, formatPercent, formatPayback, formatRm, formatSen, formatTokens } from "./waFormat";
 import { useWaCost, type LogKind } from "./useWaCost";
+import { AdviceSavings } from "./AdviceSavings";
 
 const gate = <T,>(l: Loadable<T>, what: string) =>
   l.state === "ready" || l.data ? null : l.state === "loading" || l.state === "idle" ? <span className="caption">Loading…</span> : <Unavailable what={what} unavailable={l.state === "unavailable"} error={l.error} />;
@@ -120,6 +121,8 @@ export function WhatsAppCost({ active }: { active: boolean }) {
           </>
         )}
       </section>
+
+      {ov && <AdviceSavings overview={ov} />}
 
       <section className="q-panel full" aria-label="ROI Report">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>

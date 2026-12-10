@@ -22,6 +22,7 @@ import {
   secondsBetween, secondsUntil, sectionTitles, sessionsLabel, struggleView, type InteractionFilter, type KpiTile,
 } from "./monitoringView";
 import { useMonitoring } from "./useMonitoring";
+import { CooldownEffectiveness } from "./CooldownEffectiveness";
 
 export function Monitoring() {
   const session = useSession();
@@ -96,6 +97,7 @@ function Overview({ o, now, onOpen }: { o: MonitoringOverview; now: number; onOp
         <Agents agents={o.agents} scope={o.scope} now={now} onOpen={onOpen} />
       </section>
       <Interactions o={o} title={titles.interactions} now={now} onOpen={onOpen} />
+      <CooldownEffectiveness o={o} />
       <div className="q-grid">
         <section className="q-panel" aria-label={titles.channels}>
           <h2>{titles.channels}</h2>

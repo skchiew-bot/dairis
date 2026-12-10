@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSession } from "../../api/session";
 import { MoodAvatar } from "./MoodAvatar";
 import type { AirisPanel, ArticulatedSend, HeldReply } from "@dairis/contracts";
-import type { ChatDetailT, ChatMessageT, CloseReason, FieldName, InquiryT, NextStepDetailsT, NextStepFlagT, SendMessageResponseT } from "../../api/types";
+import type { ChatDetailT, ChatMessageT, CloseReason, FieldName, InquiryT, NextStepDetailsT, NextStepFlagT } from "../../api/types";
+import { useReducer } from "react";
+import { AdviceCard, BurstNote, CooldownOverride, GuardCaption, ValidationPanel } from "./ComposerGuards";
+import { adviceView, awaitsDecision, guardReducer, NO_GUARDS, pauseOverrideBody, sendExtrasFor, validationView, visibleGuards, type SendExtras, type SendOutcome } from "./sendFlow";
 import { getNextStepDetails } from "../../api/client";
 import { AuditTrail } from "./AuditTrail";
 import { Avatar, Button, StatusPill } from "../../ui";
@@ -185,9 +188,9 @@ function MoreMenu({ quiet, disabled, onQuiet, anotherAccount, onAnotherAccount, 
 
 export function Conversation(props: {
   detail: ChatDetailT; panel: Loadable<AirisPanel>; revealed: Revealed | null; revealNote: string | null; actionNote: string | null; busy: boolean; agentName: string;
-  onReveal: (f: FieldName, inquiry?: number) => void; onSend: (text: string, useRewrite?: boolean, sendAnyway?: boolean, articulated?: ArticulatedSend, skipNextStep?: boolean) => Promise<SendMessageResponseT | null>; onSendHeldNow: () => void; onEditHeld: () => Promise<string | null>; debounceSeconds: number; onAct: (t: "verify_identity" | "pulse_check", inquiry?: number) => void; onClose: (r: CloseReason) => void; onQuiet: (quiet: boolean) => void;
+  onReveal: (f: FieldName, inquiry?: number) => void; onSend: (text: string, useRewrite?: boolean, sendAnyway?: boolean, articulated?: ArticulatedSend, skipNextStep?: boolean, extras?: SendExtras) => Promise<SendOutcome | null>; onSendHeldNow: () => void; onEditHeld: () => Promise<string | null>; debounceSeconds: number; onAct: (t: "verify_identity" | "pulse_check", inquiry?: number) => void; onClose: (r: CloseReason) => void; onQuiet: (quiet: boolean) => void;
   onSelectInquiry: (n: number) => void; onAddInquiry: () => void; onLookUp: (query: string, messageId: string) => void; onAnotherAccount: () => void; onKeep: (draftHash: string) => void;
-  onSetWaiting: (on: "agent" | "customer" | "internal" | "external") => void; waitingNote: string | null;
+  onSetWaiting: (on: "agent" | "customer" | "internal" | "external", note?: string) => void; waitingNote: string | null;
   /** Agent Activity: told only whether the reply box is empty, never what it holds. */
   onDraftEmpty?: (empty: boolean) => void;
   /** Opens another chat (the customer named in the send pause line). */
@@ -215,6 +218,15 @@ export function Conversation(props: {
   // A held-note notice goes when the hold does (delivered, replaced or edited).
   useEffect(() => { if (!hold) setNotice((n) => (n?.kind === "waiting_note" ? null : n)); }, [hold]);
   const locked = isLocked(lockedTo, now);
+  // Wave 2 composer guards (sendFlow.ts): validation, optimization advice, the cooldown exception and the burst guard, each kept
+  // beside the draft it belongs to. The draft check's validation joins them when it answers.
+  const [guards, dispatchGuards] = useReducer(guardReducer, NO_GUARDS);
+  useEffect(() => { dispatchGuards({ type: "reset" }); }, [detail.id]);
+  const checkedText = d.checked?.text ?? null;
+  const checkedValidation = d.checked?.validation ?? null;
+  useEffect(() => { if (checkedText !== null) dispatchGuards({ type: "checked", text: checkedText, validation: checkedValidation }); }, [checkedText, checkedValidation]);
+  const guardClock = useNow(!!guards.pause || !!guards.burst);
+  const g = visibleGuards(guards, closedNow ? "\u0000" : d.text, guardClock);
   // No Next Step (docs/next-step-audit-trail.md): the flag the API last returned for this draft, the verified details it gave, and the Audit Trail dialog.
   // The API decides; this keeps what it said on screen until its next answer.
   const [nsFlag, setNsFlag] = useState<NextStepFlagT | null>(null);
@@ -283,17 +295,25 @@ export function Conversation(props: {
     else if (p.suggestedReply?.trim()) void onSend(p.suggestedReply);
   };
 
-  /** One click on Send (or Send Anyway). The API decides what happens; this shows what it says. */
-  const submit = async (anyway = false, skipNextStep = false) => {
+  /**
+   * One click on Send (or Send Anyway, Send Now, Send Recommended, Send as Written). The API decides what happens; this shows what
+   * it says. `more` carries a wave 2 choice (docs/behavioral-intelligence.md 5.3 to 5.7) and, for Send Recommended, the text.
+   */
+  const submit = async (anyway = false, skipNextStep = false, more: { extras?: SendExtras; text?: string; duringPause?: boolean; overrideLabel?: string } = {}) => {
+    const text = more.text ?? d.text;
+    const base = sendExtrasFor(guards, text);
     setLockedTo(lockUntil(Date.now(), debounceSeconds));
     setNow(Date.now());
-    const r = await onSend(d.text, d.useRewrite || undefined, anyway, d.articulated ?? undefined, skipNextStep || undefined);
+    const o = await onSend(text, d.useRewrite || base.useRewrite || undefined, anyway, d.articulated ?? undefined, skipNextStep || undefined, { ...base.extras, ...more.extras });
     setAuditBump((n) => n + 1);
+    if (o) dispatchGuards({ type: "sent", outcome: o, sentText: text, wasPaused: !!more.duringPause, overrideLabel: more.overrideLabel ?? null });
+    const r = o?.kind === "ok" ? o.data : null;
     // No Next Step: the API stopped the reply. Nothing was sent; show what it says.
     if (r?.nextStep) { setNsFlag(r.nextStep); setNsStopped(true); setNsNote(null); return; }
     if (r) clearNextStep();
     const c = r?.consolidation;
-    if (!c) { setNotice(null); return; }
+    // Recommend mode may answer a delivered message without a consolidation outcome: the box still empties.
+    if (!c) { setNotice(null); if (r?.message) d.clear(); return; }
     if (c.status === "greeting_warning" || c.status === "greeting_blocked") { setNotice({ kind: c.status, title: c.title, text: c.text }); return; }
     if (c.status === "debounced") return;
     d.clear();
@@ -459,7 +479,7 @@ export function Conversation(props: {
             onUse={(t) => { art.close(); setNotice(null); d.fill(t, "articulate"); composerRef.current?.focus(); }}
             onKeep={(h) => { art.close(); onKeep(h); composerRef.current?.focus(); }} />
         )}
-        {canType && !art.open && d.articulator && articulatorStripAllowed(d.view) && <ArticulatorStrip a={d.articulator} selected={d.articulatorSelected} busy={busy} onSelect={d.selectChip} onUse={d.useVersion} onKeep={d.keepMine} />}
+        {canType && !art.open && d.articulator && articulatorStripAllowed(d.view) && !awaitsDecision(g) && <ArticulatorStrip a={d.articulator} selected={d.articulatorSelected} busy={busy} onSelect={d.selectChip} onUse={d.useVersion} onKeep={d.keepMine} />}
         {canType && paused && (
           <div role="status" data-send-pause style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 13.5, color: "var(--ink-muted)" }}>
             <StatusPill tone="ok"><Check size={12} />Message Sent</StatusPill>
@@ -473,6 +493,10 @@ export function Conversation(props: {
               )}
               <span style={{ fontVariantNumeric: "tabular-nums" }}>{pause.text}</span>
             </span>
+            {/* 5.3: the API decides whether this draft may go now (essential content, or a reason the agent gives). Send itself stays off. */}
+            {d.text.trim() && !g.pause && (
+              <Button variant="secondary" data-send-during-cooldown disabled={busy || locked} onClick={() => void submit(false, false, { duringPause: true })} style={{ minHeight: 32, borderRadius: 999, padding: "0 14px", fontSize: 13.5 }}>Send During Cooldown</Button>
+            )}
           </div>
         )}
         {canType && detail.burst && (
@@ -480,6 +504,27 @@ export function Conversation(props: {
             <Sparkle size={14} />{detail.burst.text}
           </div>
         )}
+        {/* Wave 2 guard cards: held to a height that keeps the reply box and Send on screen at 1366 x 768 (workbench.css). */}
+        <div className="wb-guard-stack">
+        {canType && g.pause && g.pause.refusal.overrideReasons.length > 0 && (
+          <CooldownOverride key={g.pause.refusal.pausedUntil} refusal={g.pause.refusal} busy={busy} locked={locked}
+            onSendNow={(reason, label, note) => void submit(false, false, { extras: { pauseOverride: pauseOverrideBody(reason, note) }, duringPause: true, overrideLabel: label })} />
+        )}
+        {canType && g.burst && <BurstNote refusal={g.burst.refusal} now={guardClock} busy={busy} locked={locked} onSendAnyway={() => void submit(false, false, { extras: { ignoreBurst: true } })} />}
+        {canType && g.advice && (
+          <AdviceCard view={adviceView(g.advice.a, detail.channel)} busy={busy} locked={locked}
+            onKeepWriting={() => { dispatchGuards({ type: "keepWriting" }); composerRef.current?.focus(); }}
+            onSendRecommended={(t) => { const id = g.advice!.a.adviceId; d.fill(t); void submit(false, false, { text: t, extras: { advice: { adviceId: id, choice: "recommended" } } }); }}
+            onSendAsWritten={() => void submit(false, false, { extras: { advice: { adviceId: g.advice!.a.adviceId, choice: "original" } } })} />
+        )}
+        {canType && g.validation && (
+          <ValidationPanel view={validationView(g.validation.v)} sent={g.validation.sent} busy={busy || checking} locked={locked} blockShownAbove={!!shown}
+            onAcknowledge={() => void submit(false, false, { extras: { acknowledgeWarnings: true } })}
+            onUseRewrite={(t) => { dispatchGuards({ type: "approveRewrite", text: t }); void d.applyRewrite(t); composerRef.current?.focus(); }}
+            onEdit={() => composerRef.current?.focus()} onDismiss={() => dispatchGuards({ type: "dismiss", card: "validation" })} />
+        )}
+        {canType && g.caption && <GuardCaption text={g.caption.text} />}
+        </div>
         <textarea ref={composerRef} aria-label="Reply" value={closed ? "" : d.text} disabled={!canType || busy} rows={2}
           placeholder={closed ? "Chat closed." : waiting ? "Waiting for a free slot." : "Type a reply"}
           onChange={(e) => typed(e.target.value)}
@@ -490,7 +535,7 @@ export function Conversation(props: {
             <span style={{ fontSize: 13, color: actionNote ? "var(--status-watch-ink)" : "var(--ink-muted)" }}>
               {actionNote ?? (panel.state === "unavailable" ? "Not available yet" : "")}
             </span>
-            <WaitingCaption setAt={detail.waitingSetAt} note={waitingNote} />
+            <WaitingCaption setAt={detail.waitingSetAt} note={waitingNote} party={detail.waitingOn} source={detail.waitingSource} partyNote={detail.waitingNote} />
           </span>
           {canType && (
             <Button variant="secondary" aria-expanded={art.open} disabled={busy || !d.text.trim()} onClick={art.open ? art.close : art.start}
