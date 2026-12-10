@@ -1,8 +1,10 @@
 # Scenario C-1004: Priya Nair. Fictional customer, simulated data only.
 # Written for the concurrency test: Priya arrives while all 3 slots are busy, waits, then is assigned when a chat closes.
+# She writes from the Live Chat widget on the website (docs/agent-activity.md section 7), so the simulator posts to the Live Chat webhook.
 world: telco
 id: priya-plan
 chatId: C-1004
+channel: live_chat
 customer:
   fullName: Priya Nair
   maskedName: P•••• N.
@@ -37,7 +39,7 @@ journey:
   headline: 1 contact · 1 channel · Today
   contacts:
     - date: Today
-      channel: WhatsApp
+      channel: Live Chat
       summary: Plan comparison before upgrading
 caseCheck:
   verdict: New Case
@@ -59,7 +61,7 @@ steps:
         text: Hi, what’s the difference between Postpaid 69 and Postpaid 89?
     airis:
       emotion: Neutral
-    api: 'event chat.assigned { chat: "C-1004", channel: "whatsapp", waited: true } · GET /v1/customers/cus-priya/journey → airis.case_check: "new"'
+    api: 'event chat.assigned { chat: "C-1004", channel: "live_chat", waited: true } · GET /v1/customers/cus-priya/journey → airis.case_check: "new"'
   - step: 1
     trigger: airis_auto
     nextAgentAction: Use Suggested Reply
@@ -91,7 +93,7 @@ steps:
     trigger: agent_action
     airis:
       ticket: |-
-        Channel: WhatsApp
+        Channel: Live Chat
         Case: New ticket DEMO-104240
         Customer: Priya N.
         Category: Plans › Information

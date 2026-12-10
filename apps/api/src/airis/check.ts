@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { asc, eq, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { schema } from "@dairis/db";
-import type { MessageCheck } from "@dairis/contracts";
+import type { InteractionChannel, MessageCheck } from "@dairis/contracts";
 import { MessageCheckOut } from "../ai/types.js";
 import { redact } from "../audit/index.js";
 import type { AppContext } from "../context.js";
@@ -29,7 +29,7 @@ const MAX_CACHED_CHECKS = 20;
  * version and a hash of the draft: a repeat is a cache hit (no model call, an ai_usage row with cache_hit and audit ai.cache_hit), and the
  * model gets { summary, last } instead of the transcript. With it off nothing here changes.
  */
-export async function checkMessage(ctx: AppContext, chat: { id: string; scenarioId: string; step: number; state: string }, text: string): Promise<z.infer<typeof MessageCheck> & { confidence: number; cacheHit: boolean }> {
+export async function checkMessage(ctx: AppContext, chat: { id: string; scenarioId: string; step: number; state: string; channel: InteractionChannel }, text: string): Promise<z.infer<typeof MessageCheck> & { confidence: number; cacheHit: boolean }> {
   const sc = scenarioOf(ctx, chat);
   const base = { scenarioId: sc?.id ?? null, step: chat.step, text };
   const on = consolidationOn(ctx, chat);

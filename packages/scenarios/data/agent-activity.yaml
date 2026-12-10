@@ -144,5 +144,5 @@ monitoring:
     labels:
       channel: { whatsapp: WhatsApp, live_chat: Live Chat, email: Email }
       status: { queued: Queued, open: Open, ended: Ended }
-      pendingParty: { agent: Agent, customer: Customer, internal: Internal Dependency }
+      pendingParty: { agent: Agent, customer: Customer, internal: Internal Investigation, external: External Dependency }
       level: { none: None, watch: Watch, help: Help }

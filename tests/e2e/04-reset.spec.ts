@@ -31,13 +31,13 @@ test("Demo reset: pnpm db:reset returns the start state in under 10 s", () => {
   expect(run.status, run.stderr).toBe(0);
   expect(seconds, "reset under 10 s").toBeLessThan(10);
 
-  // The start state in the plan: 3 agents (Chiew offline with 3 slots, plus the two Gold Case reviewers), 7 customers (the plan says 6; Priya, the fourth chat, was added in Phase 4), 8 contacts, 11 tickets (5 history tickets added for the Gold Cases), 4 historical survey replies,
+  // The start state in the plan: 3 agents (Chiew offline with 3 slots, plus the two Gold Case reviewers), 8 chat and survey customers (the plan says 6; Priya, the fourth chat, was added in Phase 4, and Arjun, the on-demand demo email, with the channels), 8 contacts, 11 tickets (5 history tickets added for the Gold Cases), 4 historical survey replies,
   // 6 evaluations of which 3 wait for a human reviewer, and no chats
   const [agent] = dbRows<{ id: string; status: string; max_slots: number }>("SELECT id, status, max_slots FROM agents");
   expect(agent).toMatchObject({ id: "chiew", status: "offline", max_slots: 3 });
   const c = counts();
-  // 10 customers: the 7 chat and survey customers plus the 3 directory accounts for Find an Account (accounts.yaml).
-  expect(c).toMatchObject({ agents: 3, customers: 10, contacts: 8, tickets: 11, chats: 0, messages: 0, interventions: 0, incidents: 0, evaluations: 6, review_followups: 0 });
+  // 11 customers: the 8 chat and survey customers plus the 3 directory accounts for Find an Account (accounts.yaml).
+  expect(c).toMatchObject({ agents: 3, customers: 11, contacts: 8, tickets: 11, chats: 0, messages: 0, interventions: 0, incidents: 0, evaluations: 6, review_followups: 0 });
   expect(dbRows<{ n: number }>("SELECT COUNT(*) AS n FROM surveys WHERE status = 'replied'")[0].n).toBe(4);
   expect(dbRows<{ n: number }>("SELECT COUNT(*) AS n FROM evaluations e WHERE route = 'human_reviewer' AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.evaluation_id = e.id)")[0].n).toBe(3);
   expect(dbRows("SELECT 1 FROM evaluations WHERE approved_by IS NOT NULL")).toHaveLength(0);

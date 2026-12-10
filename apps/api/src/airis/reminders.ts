@@ -6,6 +6,7 @@ import { firstNameOf } from "../caira/index.js";
 import { messagesOf } from "../chats/views.js";
 import { readChatTiming } from "../chats/timing.js";
 import { computeWait, formatCloseIn, reminderPlan, reminderTagPattern, type ReminderPlan } from "../chats/waiting.js";
+import { channelRules } from "../chats/channels.js";
 import type { AppContext } from "../context.js";
 import { closeChat } from "./close.js";
 import { postMessage } from "./messages.js";
@@ -25,10 +26,10 @@ interface Situation {
   plan: ReminderPlan;
 }
 
-/** Assigned chats that have not ended, are waiting on the customer, with reminders on. Null for any other chat. */
+/** Assigned chats that have not ended, are waiting on the customer, with reminders on, on a channel that has them (not Email). Null for any other chat. */
 function situationOf(ctx: AppContext, chatId: string): Situation | null {
   const chat = ctx.db.select().from(schema.chats).where(eq(schema.chats.id, chatId)).get();
-  if (!chat || !chat.agentId || chat.section === "ended") return null;
+  if (!chat || !chat.agentId || chat.section === "ended" || !channelRules(chat.channel).remindersAndAutoClose) return null;
   const timing = readChatTiming(ctx);
   if (!timing.remindersEnabled) return null;
   const state = stateOf(chat);

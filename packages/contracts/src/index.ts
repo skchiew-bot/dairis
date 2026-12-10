@@ -131,6 +131,8 @@ export const Event = z.discriminatedUnion("type", [
   /** Demo Control Center: a scenario set started after a reset. The simulator plays it. */
   z.object({ type: z.literal("demo.run_started"), setId: DemoSetId, startedAt: z.string() }),
   z.object({ type: z.literal("airis.struggle_changed"), chatId: z.string(), agentId: z.string().nullable(), level: StruggleLevel, likelyCause: StruggleCause.nullable() }),
+  /** Presenter control Customer Sends an Email (Demo), POST /v1/simulator/email: the simulator sends that scenario's email to POST /v1/channels/email/inbound. */
+  z.object({ type: z.literal("simulator.email_requested"), scenarioId: z.string() }),
 ]);
 export type Event = z.infer<typeof Event>;
 
@@ -218,7 +220,7 @@ export const AgentView = z.object({
   usedSlots: z.number().int().nonnegative(),
 });
 
-/** POST /v1/channels/whatsapp/webhook */
+/** POST /v1/channels/whatsapp/webhook, POST /v1/channels/live-chat/webhook and POST /v1/channels/email/inbound */
 export const WebhookResponse = z.object({
   accepted: z.number().int().nonnegative(),
   results: z.array(z.object({ messageId: z.string(), chatId: z.string(), duplicate: z.boolean(), assignedTo: z.string().nullable() })),

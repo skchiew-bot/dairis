@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { schema } from "@dairis/db";
-import { ChatDetail, ChatSummary } from "@dairis/contracts";
+import { ChatDetail, ChatSummary, InteractionChannel } from "@dairis/contracts";
 import type { z } from "zod";
 import type { AppContext, Db } from "../context.js";
 import { stateOf } from "../airis/state.js";
@@ -12,6 +12,7 @@ import { sendPausedUntil } from "./sendPause.js";
 import { nextStepDue, nextStepEnabled, stepNextStep } from "../airis/nextStep.js";
 import { computeWait, customerReplySecOf, isCustomerFacing, reminderPlan, reminderTagPattern, waitLevelOf } from "./waiting.js";
 import { chatStruggle } from "../activity/service.js";
+import { channelRules, customerBurst, sendPauseSecFor } from "./channels.js";
 
 type Summary = z.infer<typeof ChatSummary>;
 type Detail = z.infer<typeof ChatDetail>;
@@ -66,8 +67,9 @@ interface ViewEnv {
   timing: ReturnType<typeof readChatTiming>;
   reminderTag: RegExp;
   now: Date;
+  channels: AppContext["scenarios"]["channels"];
 }
-const viewEnv = (ctx: AppContext, now: Date): ViewEnv => ({ timing: readChatTiming(ctx), reminderTag: reminderTagPattern(ctx.scenarios.reminders.tag), now });
+const viewEnv = (ctx: AppContext, now: Date): ViewEnv => ({ timing: readChatTiming(ctx), reminderTag: reminderTagPattern(ctx.scenarios.reminders.tag), now, channels: ctx.scenarios.channels });
 
 function toSummary(db: Db, chat: ChatRow, customerName: string, env: ViewEnv): Summary {
   const msgs = messagesOf(db, chat.id);
@@ -77,14 +79,14 @@ function toSummary(db: Db, chat: ChatRow, customerName: string, env: ViewEnv): S
   const state = stateOf(chat);
   const wait = computeWait(chat, msgs, env.reminderTag, state.waitSet);
   const reminders =
-    wait.waitingOn === "customer" && wait.waitingSince && env.timing.remindersEnabled
+    wait.waitingOn === "customer" && wait.waitingSince && env.timing.remindersEnabled && channelRules(chat.channel).remindersAndAutoClose
       ? (({ sent, of, nextAt, closesAt }) => ({ sent, of, nextAt, closesAt }))(reminderPlan(env.timing, state.quiet, wait.waitingSince, state.reminders))
       : null;
   return ChatSummary.parse({
     id: chat.id,
     customerId: chat.customerId,
     customerName,
-    channel: "whatsapp",
+    channel: chat.channel,
     agentId: chat.agentId,
     section: chat.section,
     emotion: chat.emotion ?? null,
@@ -100,7 +102,8 @@ function toSummary(db: Db, chat: ChatRow, customerName: string, env: ViewEnv): S
     waitLevel: wait.waitingOn === "agent" && wait.waitingSince ? waitLevelOf(wait.waitingSince, env.now, env.timing) : null,
     reminders,
     waitingSetAt: wait.setAt,
-    sendPausedUntil: sendPausedUntil(msgs, env.timing.sendPauseSec, env.now),
+    sendPausedUntil: sendPausedUntil(msgs, sendPauseSecFor(chat.channel, env.timing.sendPauseSec), env.now),
+    burst: customerBurst(chat, msgs, env.channels),
   });
 }
 
@@ -158,8 +161,9 @@ export function getChatDetail(ctx: AppContext, id: string, now: Date = new Date(
   const msgs = messagesOf(db, id);
   const hints = accountHintsFor(ctx, row.chat, msgs);
   const art = stateOf(row.chat).articulator;
+  const summary = toSummary(db, row.chat, row.c.nameMasked, viewEnv(ctx, now));
   return ChatDetail.parse({
-    ...toSummary(db, row.chat, row.c.nameMasked, viewEnv(ctx, now)),
+    ...summary,
     verified: row.chat.verified,
     customer: { id: row.c.id, nameMasked: row.c.nameMasked, nricMasked: row.c.nricMasked, phoneMasked: row.c.phoneMasked, account: row.c.account },
     messages: msgs.map((m) => ({ id: m.id, sender: m.sender, text: m.text, tag: m.tag ?? null, sentAt: m.sentAt, verificationCheck: verificationLabel(scenarios, m.sender, m.text), inquiry: m.inquiry ?? null, accountHint: hints.get(m.id) ?? null, readerVerdict: m.sender === "agent" ? (art.verdicts[m.id] ?? null) : null, articulatorHint: m.sender === "customer" ? (art.hints[m.id] ?? null) : null, customerFacing: isCustomerFacing({ sender: m.sender, tag: m.tag ?? null, sentAt: m.sentAt }) })),
@@ -171,13 +175,27 @@ export function getChatDetail(ctx: AppContext, id: string, now: Date = new Date(
     articulatorDemoDraft: demoDraftOf(ctx, row.chat),
     nextStepDemoDraft: nextStepEnabled(ctx) && nextStepDue(ctx, row.chat) ? (stepNextStep(ctx, row.chat)?.demoDraft ?? null) : null,
     struggle: chatStruggle(ctx, row.chat, now),
+    sendPauseNext: summary.sendPausedUntil ? sendPauseNextOf(ctx, row.chat, now) : null,
   });
 }
 
-export const openChatOf = (db: Db, customerId: string) =>
+/**
+ * While Send is paused (docs/agent-activity.md section 6): the agent's other open chat in the same world that has waited longest on the
+ * agent, with the masked customer name, so the pause line can say who to turn to. Null when no other chat is waiting on the agent.
+ */
+export function sendPauseNextOf(ctx: AppContext, chat: ChatRow, now: Date = new Date()): Detail["sendPauseNext"] {
+  if (!chat.agentId) return null;
+  const next = listChats(ctx, chat.agentId, now, chat.world)
+    .filter((c) => c.id !== chat.id && c.section !== "ended" && c.waitingOn === "agent" && c.waitingSince)
+    .sort((a, b) => a.waitingSince!.localeCompare(b.waitingSince!))[0];
+  return next ? { chatId: next.id, customerName: next.customerName, channel: InteractionChannel.parse(next.channel), waitingSince: next.waitingSince! } : null;
+}
+
+/** The customer's open chat on one channel: a Live Chat message never continues a WhatsApp chat, and an email never continues either. */
+export const openChatOf = (db: Db, customerId: string, channel: InteractionChannel) =>
   db
     .select()
     .from(schema.chats)
-    .where(and(eq(schema.chats.customerId, customerId), sql`${schema.chats.section} != 'ended'`))
+    .where(and(eq(schema.chats.customerId, customerId), eq(schema.chats.channel, channel), sql`${schema.chats.section} != 'ended'`))
     .orderBy(desc(schema.chats.createdAt))
     .get();

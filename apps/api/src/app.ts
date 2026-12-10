@@ -81,6 +81,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<App> {
       SEND_PAUSE: process.env.SEND_PAUSE,
       NEXT_STEP_CHECK: process.env.NEXT_STEP_CHECK,
       REPLY_CONSOLIDATION: process.env.REPLY_CONSOLIDATION,
+      REPLY_CONSOLIDATION_MODE: process.env.REPLY_CONSOLIDATION_MODE,
       LIVE_USERNAME: process.env.LIVE_USERNAME,
       LIVE_PASSWORD_HASH: process.env.LIVE_PASSWORD_HASH,
       LIVE_AGENT_ID: process.env.LIVE_AGENT_ID,

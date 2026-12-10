@@ -17,6 +17,8 @@ export function replyDefaults(ctx: Pick<AppContext, "scenarios" | "env">): Setti
   const d = wa.settingsDefaults;
   const on = consolidationDefaultOn(ctx.env);
   return {
+    // docs/behavioral-intelligence.md 5.7: recommend is the default; REPLY_CONSOLIDATION_MODE=hold keeps the earlier automatic hold.
+    mode: String(ctx.env.REPLY_CONSOLIDATION_MODE ?? "").trim().toLowerCase() === "hold" ? "hold" : "recommend",
     greetingMode: d.greetingMode,
     holdSeconds: d.holdSeconds,
     waitingNoteMaxHoldSeconds: d.waitingNoteMaxHoldSeconds,

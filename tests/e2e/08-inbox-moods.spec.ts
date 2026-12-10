@@ -220,7 +220,7 @@ test("Order and layout: no filter buttons, overdue chats lead, then the fastest 
   }
   const badged = page.locator("[data-chat-id] [data-unread]");
   if ((await badged.count()) > 0) {
-    const sameParent = await badged.first().evaluate((b) => b.previousElementSibling?.textContent?.includes("WhatsApp") === true && b.parentElement === b.previousElementSibling?.parentElement);
+    const sameParent = await badged.first().evaluate((b) => /^(WhatsApp|Live Chat|Email)$/.test(b.previousElementSibling?.textContent?.trim() ?? "") && b.parentElement === b.previousElementSibling?.parentElement);
     expect(sameParent, "the unread badge sits right after the channel pill").toBe(true);
     const pillBox = (await badged.first().locator("xpath=preceding-sibling::*[1]").boundingBox())!;
     const badgeBox = (await badged.first().boundingBox())!;

@@ -57,6 +57,8 @@ export interface AppEnv {
   NEXT_STEP_CHECK?: string;
   /** "off" turns every reply consolidation queue off by default (the e2e stacks for specs 01 to 08 and the unit tests). Settings can still turn a queue on. */
   REPLY_CONSOLIDATION?: string;
+  /** hold: the earlier automatic hold and merge (existing e2e stacks). Anything else: recommend mode (docs/behavioral-intelligence.md 5.7). */
+  REPLY_CONSOLIDATION_MODE?: string;
   /** SSE heartbeat interval in ms (default 15000). */
   HEARTBEAT_MS?: number;
   /** Escalate to the reference model below this confidence (default 0.80). */

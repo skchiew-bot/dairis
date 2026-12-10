@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { schema } from "@dairis/db";
-import { InteractionEffortDetail, MonitoringOverview, type ActivityFeedItem, type AgentActivity, type AppState, type ChannelEffort, type InteractionChannel, type PostActivitySignals, type StruggleAssessment } from "@dairis/contracts";
+import { InteractionEffortDetail, MonitoringOverview, type ActivityFeedItem, type AgentActivity, type AppState, type ChannelEffort, type InteractionChannel, type PostActivitySignals, type StruggleAssessment, EMPTY_PACING } from "@dairis/contracts";
 import { fillActivity, REPORT_COLUMNS } from "@dairis/scenarios";
 import { HttpError, type AppContext } from "../context.js";
 import { writeAudit } from "../audit/index.js";
@@ -188,6 +188,8 @@ function agentActivityOf(snap: Snapshot, person: NonNullable<ReturnType<Snapshot
     today: dayFigures(sessions, snap.dayStart, snap.nowMs, responses),
     needsHelp: open.filter((v) => v.interaction.struggle.level === "help").length,
     watch: open.filter((v) => v.interaction.struggle.level === "watch").length,
+    // Cooldown effectiveness is worked out in wave 2 (docs/behavioral-intelligence.md 5.3).
+    pacing: EMPTY_PACING,
   };
 }
 

@@ -3,8 +3,8 @@ import { loadScenarios, type ChatScenario } from "@dairis/scenarios";
 
 /**
  * The chat simulator plays the customers and decides nothing: the API runs all Airis logic.
- * It signs in, listens to the API's event stream, and posts scripted customer messages to the
- * WhatsApp webhook. Message ids are fixed per scripted line, so a repeat is ignored by the API.
+ * It signs in, listens to the API's event stream, and posts scripted customer messages to the route of the scenario's channel
+ * (WhatsApp webhook, Live Chat webhook or Email inbound). Message ids are fixed per scripted line, so a repeat is ignored by the API.
  */
 export interface SimTimings {
   /** Gap between the four customers' first messages. */
@@ -92,6 +92,29 @@ export function whatsappPayload(sc: ChatScenario, id: string, text: string) {
   return { entry: [{ changes: [{ value: { contacts: [{ wa_id: from, profile: { name: sc.customer.fullName } }], messages: [{ id, from, timestamp: String(Math.floor(Date.now() / 1000)), type: "text" as const, text: { body: text } }] } }] }] };
 }
 
+/** The Live Chat widget payload (LiveChatWebhook in packages/contracts): one message, the customer matched by the pre-chat form's phone. */
+export function liveChatPayload(sc: ChatScenario, id: string, text: string) {
+  return { sessionId: `sim-${sc.chatId}`, messageId: id, customer: { phone: sc.customer.phoneFull, name: sc.customer.fullName }, text };
+}
+
+/**
+ * The mail gateway payload (EmailInbound in packages/contracts): one email from the customer's address. The first email carries the
+ * scenario's subject; every later one is "Re: <subject>" and answers the first (inReplyTo).
+ */
+export function emailPayload(sc: ChatScenario, id: string, text: string, first: boolean) {
+  const subject = sc.email?.subject ?? "";
+  return { messageId: id, from: sc.customer.email, subject: first ? subject : `Re: ${subject}`.trim(), text, ...(first ? {} : { inReplyTo: `sim-${sc.chatId}-0-0` }) };
+}
+
+/** The API route for each channel the simulator plays. */
+export const CHANNEL_ROUTES = { whatsapp: "/v1/channels/whatsapp/webhook", live_chat: "/v1/channels/live-chat/webhook", email: "/v1/channels/email/inbound" } as const;
+
+/** Where a scenario customer's message goes, and its body: the route and payload of the scenario's channel. */
+export function customerPost(sc: ChatScenario, id: string, text: string, first = false): { path: string; body: unknown } {
+  const body = sc.channel === "live_chat" ? liveChatPayload(sc, id, text) : sc.channel === "email" ? emailPayload(sc, id, text, first) : whatsappPayload(sc, id, text);
+  return { path: CHANNEL_ROUTES[sc.channel], body };
+}
+
 /** The WhatsApp webhook payload for a Live customer, whose identity the API gave (a fictional phone number and name). */
 export function livePayload(from: string, name: string, id: string, text: string) {
   return { entry: [{ changes: [{ value: { contacts: [{ wa_id: from, profile: { name } }], messages: [{ id, from, timestamp: String(Math.floor(Date.now() / 1000)), type: "text" as const, text: { body: text } }] } }] }] };
@@ -152,27 +175,51 @@ export function createSimulator(opts: SimulatorOptions) {
     return true;
   }
 
+  /** Posts one customer message on the scenario's channel (WhatsApp, Live Chat or Email). */
+  function postCustomer(sc: ChatScenario, id: string, text: string, first = false) {
+    const { path, body } = customerPost(sc, id, text, first);
+    return fetch(`${api}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  }
+
   async function postLine(sc: ChatScenario, step: number, i: number, text: string) {
     const id = `sim-${sc.chatId}-${step}-${i}`;
     if (sent.has(id)) return;
     if (await heldQuiet(sc.chatId)) return;
-    const res = await fetch(`${api}/v1/channels/whatsapp/webhook`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(whatsappPayload(sc, id, text)) });
+    const res = await postCustomer(sc, id, text, step === 0 && i === 0);
     if (res.ok) {
       sent.add(id);
       log(`${sc.customer.fullName} · step ${step} · line ${i + 1} posted`);
     } else log(`${sc.customer.fullName} · webhook answered ${res.status}`);
   }
 
+  /** The first message of a scenario (its step 0 lines). True when every line went out. */
+  async function arrive(sc: ChatScenario): Promise<boolean> {
+    const lines = sc.steps[0]?.customerReplies ?? [];
+    for (let i = 0; i < lines.length; i++) await postLine(sc, 0, i, lines[i].text);
+    return lines.every((_, i) => sent.has(`sim-${sc.chatId}-0-${i}`));
+  }
+
+  /** The scripted customers, in order. An on-demand scenario (the demo email) never arrives here: only when the presenter asks. */
+  const scripted = scenarios.filter((s) => s.arrival === "scripted");
+
   async function runArrivals() {
-    for (const sc of scenarios) {
+    for (const sc of scripted) {
       if (stopped || !available) return;
       if (arrived.has(sc.chatId)) continue;
       arrived.add(sc.chatId);
-      const lines = sc.steps[0]?.customerReplies ?? [];
-      for (let i = 0; i < lines.length; i++) await postLine(sc, 0, i, lines[i].text);
-      if (lines.some((_, i) => !sent.has(`sim-${sc.chatId}-0-${i}`))) arrived.delete(sc.chatId); // the API refused it: try again next time
-      if (scenarios.some((x) => !arrived.has(x.chatId))) await sleep(t.arrivalMs);
+      if (!(await arrive(sc))) arrived.delete(sc.chatId); // the API refused it: try again next time
+      if (scripted.some((x) => !arrived.has(x.chatId))) await sleep(t.arrivalMs);
     }
+  }
+
+  /** Customer Sends an Email (Demo): the API published simulator.email_requested, so that scenario's customer writes now. */
+  async function arriveOnDemand(scenarioId: string) {
+    const sc = scenarios.find((s) => s.id === scenarioId && s.arrival === "on_demand");
+    if (!sc || stopped) return;
+    arrived.add(sc.chatId);
+    const ok = await arrive(sc);
+    if (!ok) arrived.delete(sc.chatId);
+    log(`${sc.customer.fullName} · on-demand ${sc.channel} message ${ok ? "sent" : "refused"}`);
   }
 
   function startArrivals() {
@@ -205,7 +252,7 @@ export function createSimulator(opts: SimulatorOptions) {
       const { text } = (await res.json()) as { text: string };
       if (await heldQuiet(chatId)) return; // the model call took a moment: ask again just before sending
       const id = `sim-ft-${chatId}-${Date.now().toString(36)}-${freeSeq++}`;
-      const post = await fetch(`${api}/v1/channels/whatsapp/webhook`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(whatsappPayload(sc, id, text)) });
+      const post = await postCustomer(sc, id, text);
       if (!post.ok) {
         log(`${sc.customer.fullName} · webhook answered ${post.status}`);
         return;
@@ -240,7 +287,7 @@ export function createSimulator(opts: SimulatorOptions) {
       if (turn.action !== "answer" || !turn.text) return acted;
       if (await heldQuiet(chatId)) return true;
       const id = `sim-inq-${chatId}-${Date.now().toString(36)}-${freeSeq++}`;
-      const post = await fetch(`${api}/v1/channels/whatsapp/webhook`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(whatsappPayload(sc, id, turn.text)) });
+      const post = await postCustomer(sc, id, turn.text);
       if (!post.ok) return true;
       log(`${sc.customer.fullName} · inquiry ${turn.inquiry} · answer posted`);
       acted = true;
@@ -266,7 +313,7 @@ export function createSimulator(opts: SimulatorOptions) {
     if (turn.action !== "confused" || !turn.text) return false;
     if (await heldQuiet(chatId)) return true;
     const id = `sim-art-${chatId}-${Date.now().toString(36)}-${freeSeq++}`;
-    const post = await fetch(`${api}/v1/channels/whatsapp/webhook`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(whatsappPayload(sc, id, turn.text)) });
+    const post = await postCustomer(sc, id, turn.text);
     if (post.ok) log(`${sc.customer.fullName} · did not follow the last reply, said so`);
     return true;
   }
@@ -535,6 +582,8 @@ export function createSimulator(opts: SimulatorOptions) {
         await reconcile();
         startArrivals();
       }
+    } else if (type === "simulator.email_requested" && (e as { scenarioId?: string }).scenarioId) {
+      void arriveOnDemand((e as { scenarioId: string }).scenarioId).catch((err) => log(`on-demand message failed: ${(err as Error).message}`));
     } else if (type === "airis.updated" && e.chatId && skipped.has(e.chatId)) {
       void resumeSkipped();
     } else if (type === "survey.sent" && e.surveyId && e.world === "ewallet") {

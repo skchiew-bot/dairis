@@ -1,0 +1,18 @@
+# Channels (docs/agent-activity.md sections 6 and 7). Simulated content only. Edit here, not in code.
+# The rules themselves (slots, send pause, hold and merge, burst, cost, reminders) live in one API function, channelRules.
+
+# What the inbox and the reports call each channel. Title Case.
+labels:
+  whatsapp: WhatsApp
+  live_chat: Live Chat
+  email: Email
+
+# Customer burst: minMessages or more customer messages within windowSec, with no company message after the first of them.
+# Live Chat and WhatsApp only. Identity-check answers are not counted. The text is sentence case; {count} is the number of
+# messages and {duration} is "20 seconds" (or "1 second"), built from the two unit words below.
+burst:
+  minMessages: 3
+  windowSec: 30
+  text: "The customer sent {count} messages in {duration}. Read them all, then answer in one reply."
+  second: second
+  seconds: seconds

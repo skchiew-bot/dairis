@@ -7,11 +7,15 @@ import { recentTranscript } from "../airis/check.js";
 import { queueOfScenario } from "./history.js";
 import { readReplySettings } from "./settings.js";
 import { isLiveScenarioId } from "../live/world.js";
+import { channelRules } from "../chats/channels.js";
+import type { InteractionChannel } from "@dairis/contracts";
 
-type ChatLike = { id: string; scenarioId: string; state: string };
+type ChatLike = { id: string; scenarioId: string; state: string; channel: InteractionChannel };
 
-/** Reply consolidation is on for the chat's queue (Settings, or REPLY_CONSOLIDATION=off as the default). */
-export const consolidationOn = (ctx: AppContext, chat: Pick<ChatLike, "scenarioId">) => {
+/** Reply consolidation is on for the chat's queue (Settings, or REPLY_CONSOLIDATION=off as the default), on a channel that holds and merges replies. */
+export const consolidationOn = (ctx: AppContext, chat: Pick<ChatLike, "scenarioId" | "channel">) => {
+  // Email has no reply hold and merge: each reply is one email (docs/agent-activity.md section 6).
+  if (!channelRules(chat.channel).holdAndMerge) return false;
   // Live (Sutera Pay) chats send each reply at once: the Kirana queue settings do not apply to them.
   if (isLiveScenarioId(ctx, chat.scenarioId)) return false;
   const queue = queueOfScenario(ctx, chat.scenarioId);

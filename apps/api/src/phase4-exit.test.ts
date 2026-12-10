@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { AirisPanel, ChatActionResponse, CloseChatResponse, SendMessageResponse, WhatsAppWebhook } from "@dairis/contracts";
+import { AirisPanel, ChatActionResponse, CloseChatResponse, EmailInbound, LiveChatWebhook, SendMessageResponse, WhatsAppWebhook } from "@dairis/contracts";
 import { schema } from "@dairis/db";
-import { createSimulator, whatsappPayload } from "../../simulator/src/simulator.js";
+import { createSimulator, customerPost, whatsappPayload } from "../../simulator/src/simulator.js";
 import { loadScenarios } from "@dairis/scenarios";
 import { makeTestApp } from "./testing.js";
 import type { App } from "./app.js";
@@ -79,6 +79,11 @@ describe("Phase 4 exit check: the three scenarios play to their end states", () 
     for (const sc of loadScenarios().chats) WhatsAppWebhook.parse(whatsappPayload(sc, "x", "hello"));
   });
 
+  it("each scenario's payload from the simulator matches its channel's contract", () => {
+    const contracts = { whatsapp: WhatsAppWebhook, live_chat: LiveChatWebhook, email: EmailInbound } as const;
+    for (const sc of loadScenarios().chats) contracts[sc.channel].parse(customerPost(sc, "x", "hello", true).body);
+  });
+
   it("Nadia resolved + survey sent; Mei Ling reopened, technician booked, survey held; Jason closed under abuse policy; Priya assigned after the first close", async () => {
     const signIn = await postJson("/v1/auth/demo", { mode: "simulator" });
     expect(signIn.status).toBe(200);
@@ -142,11 +147,53 @@ describe("Phase 4 exit check: the three scenarios play to their end states", () 
     expect(texts("C-1004").find((m) => m.sender === "airis")?.text).toContain("Thanks for waiting");
     expect(ticket("DEMO-104240").status).toBe("resolved");
 
+    // Priya wrote on Live Chat; the other three on WhatsApp. Live Chat records no WhatsApp cost rows.
+    expect(["C-1001", "C-1002", "C-1003", "C-1004"].map((id) => chat(id).channel)).toEqual(["whatsapp", "whatsapp", "whatsapp", "live_chat"]);
+    expect(db.select().from(schema.auditEvents).all().filter((a) => a.action === "webhook.message_received" && a.target === "C-1004").every((a) => a.actor === "channel:live_chat")).toBe(true);
+    expect(db.select().from(schema.waServiceMessages).all().filter((m) => m.conversationId === "C-1004")).toHaveLength(0);
+    expect(db.select().from(schema.waServiceMessages).all().filter((m) => m.conversationId === "C-1001").length).toBeGreaterThan(0);
+    // the demo email never arrives on its own
+    expect(db.select().from(schema.chats).all().map((c) => c.id).sort()).toEqual(["C-1001", "C-1002", "C-1003", "C-1004"]);
+
     // the simulator only ever posted customer lines; every audited AI call is the mock (the seeded monthly volume rows are "simulated")
     expect(db.select().from(schema.aiUsage).all().every((u) => u.provider === "mock" || u.provider === "simulated")).toBe(true);
     expect(events.filter((e) => e === "chat.assigned")).toHaveLength(4);
     const first = events.indexOf("chat.closed");
     expect(events.indexOf("chat.assigned", first)).toBeGreaterThan(first);
+  }, 20000);
+
+  it("Customer Sends an Email: the simulator writes to Email inbound only when asked, and the email plays to Resolved without a slot", async () => {
+    const token = (await (await postJson("/v1/auth/demo", { mode: "simulator" })).json()).token as string;
+    await postJson("/v1/agents/chiew/status", { status: "available" });
+    const ids = async () => ((await (await call("/v1/chats")).json()).chats as Array<{ id: string }>).map((c) => c.id).sort();
+    const started = Date.now();
+    while ((await ids()).length < 4 && Date.now() - started < 5000) await sleep(20);
+    await sleep(300);
+    expect(await ids()).toEqual(["C-1001", "C-1002", "C-1003", "C-1004"]);
+
+    const asked = await fetch(`${base}/v1/simulator/email`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    expect(asked.status).toBe(200);
+    while (!(await ids()).includes("C-1005") && Date.now() - started < 8000) await sleep(20);
+    await app.ctx.engine.settled();
+    const db = app.ctx.db;
+    const chat = (id: string) => db.select().from(schema.chats).where(eq(schema.chats.id, id)).get()!;
+    // all three slots are busy and Priya waits, yet the email goes straight to Chiew's Active Chats
+    expect(chat("C-1005")).toMatchObject({ channel: "email", agentId: "chiew", section: "active", customerId: "cus-arjun" });
+    expect(chat("C-1004").agentId).toBeNull();
+
+    const log: string[] = [];
+    await drive("C-1005", "resolved", log);
+    await app.ctx.engine.settled();
+    expect(log).toEqual(["Use Suggested Reply", "Close Chat"]);
+    expect(chat("C-1005")).toMatchObject({ section: "ended", closeReason: "resolved", caseAction: "new" });
+    const texts = db.select().from(schema.messages).where(eq(schema.messages.chatId, "C-1005")).all();
+    expect(texts.filter((m) => m.sender === "customer").map((m) => m.id)).toEqual(["sim-C-1005-0-0", "sim-C-1005-1-0"]);
+    expect(texts.some((m) => m.tag?.includes("Pulse Check"))).toBe(false);
+    expect(db.select().from(schema.waServiceMessages).all().filter((m) => m.conversationId === "C-1005")).toHaveLength(0);
+    expect(db.select().from(schema.auditEvents).all().filter((a) => a.action === "webhook.message_received" && a.target === "C-1005").map((a) => a.actor)).toEqual(["channel:email", "channel:email"]);
+    expect(db.select().from(schema.auditEvents).all().filter((a) => a.action === "simulator.email_requested")).toHaveLength(1);
+    // closing the email frees no slot, so Priya still waits
+    expect(chat("C-1004").agentId).toBeNull();
   }, 20000);
 
   it("the simulator is idempotent: a restarted event stream does not repeat customer lines", async () => {

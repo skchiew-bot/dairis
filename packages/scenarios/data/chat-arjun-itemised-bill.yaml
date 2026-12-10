@@ -1,0 +1,95 @@
+# Scenario C-1005: Arjun Menon. Fictional customer, simulated data only.
+# He writes by email (docs/agent-activity.md section 7). It never arrives on its own: only when the presenter presses
+# Customer Sends an Email (Demo) (POST /v1/simulator/email), so the scripted runs (Nadia, Mei Ling, Jason, then Priya) are unchanged.
+# Email takes no chat slot and has no Pulse Check, send pause, reply hold, burst note, reminders or auto-close (section 6).
+world: telco
+id: arjun-itemised-bill
+chatId: C-1005
+channel: email
+arrival: on_demand
+email:
+  subject: Itemised bill for November
+customer:
+  fullName: Arjun Menon
+  maskedName: A•••• M.
+  initials: AM
+  phoneMasked: +60 11-••• 6184
+  phoneFull: +60 11-000 6184
+  nricMasked: 910823-19-••••
+  nricFull: 910823-19-5367
+  accountNo: KM-30006184
+  email: arjun.menon@example.com
+  replyPace: normal
+  account:
+    Account: Kirana Postpaid 129
+    Billing Postcode: 47810 Petaling Jaya
+    Bill Delivery: E-bill by email
+inquiryTopic: Itemised Bill
+needsVerify: false
+arrivesAt: "10:05"
+closeLabel: Chat Closed · Resolved
+handoverSummary: |-
+  Path: Email › Billing mailbox › Agent
+  Summary: Asks for an itemised November bill for a company expense claim
+  Intent: bill_query
+  Language: English
+# Agent Brief "Now" line for each Gold Case scenario this chat can be classified as (packages/scenarios/data/gold-cases.yaml).
+briefTopics:
+  bill-amount-query: Itemised November bill for a company claim
+handoverContext:
+  openTickets: []
+  lastConversation: "No earlier contact in the last 90 days"
+journey:
+  headline: 1 contact · 1 channel · Today
+  contacts:
+    - date: Today
+      channel: Email
+      summary: Itemised November bill for a company claim
+caseCheck:
+  verdict: New Case
+  tone: ok
+  explanation: |-
+    Verdict: new case.
+    Why: no earlier tickets or contacts for this customer in the last 90 days. Today’s request is a copy of a bill only.
+    Action: open a new ticket.
+    Confidence: 96%
+surveyOnClose:
+  status: Sent by Email
+  tone: ok
+  explanation: Case resolved, so Caira emailed the survey to the customer. Caira reads the reply from the survey mailbox and links the score and comments to this case.
+steps:
+  - step: 0
+    trigger: chat_assigned
+    nextAgentAction: Use Suggested Reply
+    customerReplies:
+      - from: customer
+        text: Hello, could you send me an itemised copy of my November bill? I need it for a company expense claim. Thank you, Arjun
+    airis:
+      emotion: Neutral
+      sug: I’ve sent the itemised November bill to your registered email address. It lists every call, SMS and data charge, so you can attach it to your claim.
+    api: 'POST /v1/channels/email/inbound { from: "arjun.menon@example.com" } · event chat.assigned { chat: "C-1005", channel: "email" } → airis.case_check: "new"'
+  - step: 1
+    trigger: agent_action
+    nextAgentAction: Close Chat
+    messages:
+      - from: agent
+        text: I’ve sent the itemised November bill to your registered email address. It lists every call, SMS and data charge, so you can attach it to your claim.
+        tag: Passed by Airis
+    customerReplies:
+      - from: customer
+        text: Received it, thank you. That is exactly what I needed.
+    airis:
+      emotion: Satisfied
+    api: 'POST /v1/chats/C-1005/messages → airis.check: "passed"'
+  - step: 2
+    trigger: agent_action
+    airis:
+      ticket: |-
+        Channel: Email
+        Case: New ticket DEMO-104241
+        Customer: Arjun M.
+        Category: Billing › Bill Copy
+        Summary: Itemised November bill sent to the registered email address for a company expense claim.
+        Interaction: 3 messages attached
+        Close reason: Resolved
+    api: 'POST /v1/chats/C-1005/close { reason: "resolved" } → case: { action: "new", ticket: "DEMO-104241" } · POST /v1/surveys { channel: "email" } → 202'

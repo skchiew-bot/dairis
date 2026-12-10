@@ -4,6 +4,7 @@ import { writeAudit } from "../audit/index.js";
 import type { AppContext } from "../context.js";
 import { postMessage } from "../airis/messages.js";
 import { patchState, stateOf } from "../airis/state.js";
+import { channelRules } from "./channels.js";
 
 /**
  * Kept Warm (reminders.yaml keepWarm): while a customer waits for a free slot, Airis tells them they are in the queue,
@@ -14,10 +15,13 @@ const AIRIS = "airis";
 
 export const keepWarmOn = (ctx: AppContext) => (ctx.env.KEEP_WARM ?? "").trim().toLowerCase() !== "off";
 
-/** A chat waiting for a free slot whose customer has written (a Live chat exists a moment before its opener arrives). */
+/**
+ * A chat waiting for a free slot whose customer has written (a Live chat exists a moment before its opener arrives). A channel that takes
+ * no slot (Email) never waits for one, so it is never kept warm.
+ */
 const waitingChat = (ctx: AppContext, chatId: string) => {
   const chat = ctx.db.select().from(schema.chats).where(eq(schema.chats.id, chatId)).get();
-  if (!chat || chat.agentId || chat.section === "ended") return undefined;
+  if (!chat || chat.agentId || chat.section === "ended" || !channelRules(chat.channel).takesSlot) return undefined;
   const wrote = ctx.db.select({ id: schema.messages.id }).from(schema.messages).where(and(eq(schema.messages.chatId, chatId), eq(schema.messages.sender, "customer"))).get();
   return wrote ? chat : undefined;
 };

@@ -91,7 +91,7 @@ export const AgentActivityFile = z.object({
       labels: z.object({
         channel: z.object({ whatsapp: Title, live_chat: Title, email: Title }),
         status: z.object({ queued: Title, open: Title, ended: Title }),
-        pendingParty: z.object({ agent: Title, customer: Title, internal: Title }),
+        pendingParty: z.object({ agent: Title, customer: Title, internal: Title, external: Title }),
         level: z.object({ none: Title, watch: Title, help: Title }),
       }),
     }),

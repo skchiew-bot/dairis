@@ -192,6 +192,12 @@ sentences:
   - en: "It costs RM 20 more a month."
     bm: "Harganya RM 20 lebih setiap bulan."
     zh: "每月多付 RM 20。"
+  - en: "I’ve sent the itemised November bill to your registered email address."
+    bm: "Saya telah menghantar bil November yang terperinci ke alamat e-mel berdaftar anda."
+    zh: "我已把十一月的明细账单发送到您登记的电邮地址。"
+  - en: "It lists every call, SMS and data charge, so you can attach it to your claim."
+    bm: "Bil itu menyenaraikan setiap caj panggilan, SMS dan data, jadi anda boleh melampirkannya pada tuntutan anda."
+    zh: "账单列出了每一笔通话、短信和数据费用，您可以直接附在报销申请里。"
   # Sutera Pay (Live): the agentAnswer of every article in kb-sutera-pay.yaml
   - en: "Hi, thanks for your patience."
     bm: "Hai, terima kasih atas kesabaran anda."

@@ -201,6 +201,9 @@ export function liveScenario(live: Pick<LiveFile, "brand">, p: LivePersona, i: L
     id: p.id,
     world: "ewallet",
     chatId: "",
+    // Live customers write on WhatsApp and arrive on their own (the API decides when).
+    channel: "whatsapp",
+    arrival: "scripted",
     customer: {
       fullName: i.fullName,
       maskedName: i.maskedName,
