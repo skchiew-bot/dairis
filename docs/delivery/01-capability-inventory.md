@@ -1,7 +1,8 @@
 # 1. Capability Inventory
 
 What the Daisy and Airis demonstration platform could already do **before** this work (baseline:
-commit `5b5c274` on `main`), classified against the brief. The classification decides what was
+commit `c5f33d7` on branch `claude/quirky-brown-a188wd`, which is `main` at `5b5c274` plus 18 earlier commits for Live mode,
+Articulate and Caira surveys), classified against the brief. The classification decides what was
 reused, what was enhanced and what was built; nothing that worked was rebuilt.
 
 Status key:
