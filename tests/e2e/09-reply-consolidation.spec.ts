@@ -1,12 +1,13 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { MEI, NADIA, SCRATCH, T, action, airis, clickAction, composer, dbRowsFrom, row, select, thread } from "./helpers";
+import { MEI, NADIA, SCRATCH, SETTINGS_READ_ONLY, T, action, airis, clickAction, composer, dbRowsFrom, row, select, switchUser, teamLeadAuth, thread } from "./helpers";
 import { PORTS, WA_WEB, startStack, type Stack } from "./whatsapp-stack";
 
 /**
  * WhatsApp reply consolidation (docs/reply-consolidation.md sections 9 and 10).
  * It runs on its own stack (see whatsapp-stack.ts) with REPLY_CONSOLIDATION=off; the spec turns it on through
- * PUT /v1/settings/reply-consolidation. The people only click what the UI offers; the browser may ask only this machine.
+ * PUT /v1/settings/reply-consolidation as Rina K. (only a Team Lead may change settings). The people only click what the UI offers;
+ * the browser may ask only this machine.
  * Figures are always compared with the API's own numbers, never typed in here.
  * Screenshots (1366 x 768, deviceScaleFactor 2) go to <E2E_OUT_DIR>/whatsapp.
  */
@@ -25,13 +26,13 @@ const API = `http://127.0.0.1:${PORTS.api}`;
 test.describe.configure({ mode: "serial" });
 test.setTimeout(300_000);
 
-/** Calls the Airis API from the signed-in page, with the session token the page holds. */
-async function api<R = any>(method: "GET" | "PUT" | "POST", path: string, body?: unknown): Promise<{ status: number; json: R }> {
-  return page.evaluate(async ({ method, path, body }) => {
+/** Calls the Airis API from the signed-in page, with the session token the page holds, or with `auth` (another person's bearer) when given. */
+async function api<R = any>(method: "GET" | "PUT" | "POST", path: string, body?: unknown, auth?: { authorization: string }): Promise<{ status: number; json: R }> {
+  return page.evaluate(async ({ method, path, body, auth }) => {
     const token = JSON.parse(sessionStorage.getItem("airis.session") ?? "{}").token as string;
-    const res = await fetch(path, { method, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(path, { method, headers: { authorization: auth?.authorization ?? `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, json: await res.json().catch(() => null) };
-  }, { method, path, body }) as Promise<{ status: number; json: R }>;
+  }, { method, path, body, auth }) as Promise<{ status: number; json: R }>;
 }
 const chatId = (scenario: string) => rows<{ id: string }>("SELECT id FROM chats WHERE scenario_id LIKE ? ORDER BY rowid LIMIT 1", `%${scenario}%`)[0].id;
 const interventions = (kind?: string) => rows<{ kind: string; rule: string | null; messages_avoided: number; originals: string }>(`SELECT * FROM reply_interventions WHERE id LIKE 'wai-live-%'${kind ? " AND kind = ?" : ""} ORDER BY rowid`, ...(kind ? [kind] : []));
@@ -66,10 +67,12 @@ test.beforeAll(async ({ browser }) => {
 });
 test.afterAll(async () => { await page?.context().close(); stack?.stop(); });
 
-test("Setup: every queue starts off, and the spec turns them on through the settings route", async () => {
+test("Setup: every queue starts off, and Rina K. (Team Lead) turns them on through the settings route", async () => {
   const off = await api("GET", "/v1/settings/reply-consolidation");
   expect(off.json.queues.every((q: { enabled: boolean }) => !q.enabled)).toBe(true);
-  const on = await api("PUT", "/v1/settings/reply-consolidation", { queues: off.json.queues.map((q: { queue: string }) => ({ queue: q.queue, enabled: true })) });
+  const queues = { queues: off.json.queues.map((q: { queue: string }) => ({ queue: q.queue, enabled: true })) };
+  expect((await api("PUT", "/v1/settings/reply-consolidation", queues)).status, "Chiew is an agent: refused").toBe(403);
+  const on = await api("PUT", "/v1/settings/reply-consolidation", queues, await teamLeadAuth(API));
   expect(on.status).toBe(200);
   expect(on.json.queues.every((q: { enabled: boolean }) => q.enabled)).toBe(true);
   await page.getByRole("button", { name: /Go Available/ }).click();
@@ -313,9 +316,15 @@ test("AU7: the export buttons download CSVs with a header row, and each export i
   expect(rows<{ n: number }>("SELECT COUNT(*) AS n FROM audit_events WHERE action = 'whatsapp_cost.exported'")[0].n).toBe(before + 4);
 });
 
-test("Settings: the card saves, shows the API's message for a bad value, and Block refuses a greeting-only reply", async () => {
+test("Settings: read only for Chiew; for Rina K. the card saves and shows the API's message for a bad value; Block refuses a greeting-only reply", async () => {
   await settingsPage();
   const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Reply Consolidation", exact: true }) });
+  // Chiew is an agent: the values show, nothing can be changed. Rina K. (Team Lead) makes the changes.
+  await expect(page.getByText(SETTINGS_READ_ONLY)).toBeVisible({ timeout: T });
+  await expect(card.getByRole("spinbutton", { name: "Hold Timer (Seconds)", exact: true })).toBeDisabled();
+  await expect(card.getByRole("button", { name: "Save Reply Consolidation" })).toBeDisabled();
+  await switchUser(page, "Rina K.");
+  await expect(page.getByText(SETTINGS_READ_ONLY)).toHaveCount(0);
   await expect(card.getByRole("radio", { name: "Warn", exact: true })).toHaveAttribute("aria-checked", "true", { timeout: T });
   for (const n of ["Hold Timer (Seconds)", "Waiting Note Maximum Hold (Seconds)", "Send Debounce (Seconds)", "Log Retention (Days)", "Development Cost (RM)", "Monthly Running Cost (RM)"]) await expect(card.getByRole("spinbutton", { name: n, exact: true })).toBeVisible();
   for (const e of ["Link", "Document", "Payment Instructions", "Legal Disclaimer", "Change of Topic"]) await expect(card.getByRole("switch", { name: e, exact: true })).toBeVisible();
@@ -337,10 +346,11 @@ test("Settings: the card saves, shows the API's message for a bad value, and Blo
   const saved = (await api("GET", "/v1/settings/reply-consolidation")).json;
   expect(saved.greetingMode).toBe("block");
   expect(saved.exceptions.find((e: { kind: string }) => e.kind === "link").patterns).toContain("bit.ly");
-  expect(rows<{ n: number }>("SELECT COUNT(*) AS n FROM audit_events WHERE action = 'settings.updated'")[0].n).toBeGreaterThan(0);
+  expect(rows<{ n: number }>("SELECT COUNT(*) AS n FROM audit_events WHERE action = 'settings.updated' AND actor = 'rina'")[0].n).toBeGreaterThan(0);
   await card.evaluate((el) => el.scrollIntoView({ block: "start" }));
   await shot("settings-reply-consolidation");
 
+  await switchUser(page, "Chiew");
   await workbench();
   await select(page, NADIA);
   await type("Hello Nadia!");

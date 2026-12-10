@@ -1,12 +1,13 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { JASON, MEI, NADIA, PRIYA, SCRATCH, T, action, airis, clickAction, composer, dbRowsFrom, row, select, thread } from "./helpers";
+import { JASON, MEI, NADIA, PRIYA, SCRATCH, SETTINGS_READ_ONLY, T, action, airis, clickAction, composer, dbRowsFrom, row, select, switchUser, teamLeadAuth, thread } from "./helpers";
 import { MOODS_WEB, PORTS, startStack, type Stack } from "./moods-stack";
 
 /**
  * Customer moods, the inbox order and row layout, and chat reminders (docs/inbox-reminders-moods.md section 5).
  * It runs on its own stack (see moods-stack.ts) with CHAT_REMINDERS=off; the quiet-customer walk turns reminders on
- * through PUT /v1/settings/chat-timing. The people only click what the UI offers; the browser may ask only this machine.
+ * through PUT /v1/settings/chat-timing as Rina K. (only a Team Lead may change settings). The people only click what the UI offers;
+ * the browser may ask only this machine.
  * Screenshots (1366 x 768, deviceScaleFactor 2) go to <E2E_OUT_DIR>/moods.
  */
 let stack: Stack;
@@ -23,13 +24,13 @@ test.setTimeout(300_000);
 
 type Summary = { id: string; customerName: string; section: string; queued: boolean; waitingOn: "agent" | "customer" | null; waitingSince: string | null; lastCustomerAt: string | null; customerReplySec: number | null; waitLevel: string | null; reminders: { sent: number; of: number; closesAt: string | null } | null };
 
-/** Calls the Airis API from the signed-in page, with the session token the page holds. */
-async function api<R = unknown>(method: "GET" | "PUT" | "POST", path: string, body?: unknown): Promise<{ status: number; json: R }> {
-  return page.evaluate(async ({ method, path, body }) => {
+/** Calls the Airis API from the signed-in page, with the session token the page holds, or with `auth` (another person's bearer) when given. */
+async function api<R = unknown>(method: "GET" | "PUT" | "POST", path: string, body?: unknown, auth?: { authorization: string }): Promise<{ status: number; json: R }> {
+  return page.evaluate(async ({ method, path, body, auth }) => {
     const token = JSON.parse(sessionStorage.getItem("airis.session") ?? "{}").token as string;
-    const res = await fetch(path, { method, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(path, { method, headers: { authorization: auth?.authorization ?? `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, json: await res.json() };
-  }, { method, path, body }) as Promise<{ status: number; json: R }>;
+  }, { method, path, body, auth }) as Promise<{ status: number; json: R }>;
 }
 const chats = async () => (await api<{ chats: Summary[] }>("GET", "/v1/chats")).json.chats;
 const inbox = () => page.getByRole("navigation", { name: "My chats" });
@@ -50,7 +51,7 @@ test.beforeAll(async ({ browser }) => {
 });
 test.afterAll(async () => { await page?.context().close(); stack?.stop(); });
 
-test("Settings: Chat Timing shows the seven settings, saves a change and shows the API's message for a bad value", async () => {
+test("Settings: Chat Timing shows the seven settings, read only for Chiew; Rina K. saves a change and sees the API's message for a bad value", async () => {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("menuitem", { name: "Chat Timing Settings" }).click();
   const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Chat Timing", exact: true }) });
@@ -59,6 +60,13 @@ test("Settings: Chat Timing shows the seven settings, saves a change and shows t
   for (const n of ["First Reminder After (Min)", "Number of Reminders", "Time Between Reminders (Min)", "Close After Final Reminder (Min)", "Agent Wait Alert (Min)"]) await expect(card.getByRole("spinbutton", { name: n, exact: true })).toBeVisible();
   // CHAT_REMINDERS=off: reminders start off on this stack.
   await expect(card.getByRole("switch", { name: "Reminders", exact: true })).toHaveAttribute("aria-checked", "false");
+  // Chiew is an agent: the values show, nothing can be changed.
+  await expect(page.getByText(SETTINGS_READ_ONLY)).toBeVisible();
+  await expect(card.getByRole("switch", { name: "Reminders", exact: true })).toBeDisabled();
+  await expect(card.getByRole("spinbutton", { name: "Agent Wait Alert (Min)", exact: true })).toBeDisabled();
+  await expect(card.getByRole("button", { name: "Save Chat Timing" })).toBeDisabled();
+  await switchUser(page, "Rina K.");
+  await expect(page.getByText(SETTINGS_READ_ONLY)).toHaveCount(0);
 
   const alert = card.getByLabel("Agent Wait Alert (Min)", { exact: true });
   await alert.fill("0.25");
@@ -71,8 +79,9 @@ test("Settings: Chat Timing shows the seven settings, saves a change and shows t
   await card.getByRole("button", { name: "Save Chat Timing" }).click();
   await expect(card.getByRole("status")).toContainText("Saved", { timeout: T });
   expect((await api<{ agentWaitAlertMin: number }>("GET", "/v1/settings/chat-timing")).json.agentWaitAlertMin).toBe(0.5);
-  expect(rows<{ n: number }>("SELECT COUNT(*) AS n FROM audit_events WHERE action = 'settings.updated'")[0].n).toBeGreaterThan(0);
+  expect(rows<{ n: number }>("SELECT COUNT(*) AS n FROM audit_events WHERE action = 'settings.updated' AND actor = 'rina'")[0].n).toBeGreaterThan(0);
   await page.screenshot({ path: `${SHOTS}/settings-chat-timing.png` });
+  await switchUser(page, "Chiew");
   await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Workbench", exact: true }).click();
   await expect(page.getByRole("heading", { name: "My Chats" })).toBeVisible({ timeout: T });
 });
@@ -270,25 +279,34 @@ test("Turn arrows: down on waiting-on-you rows, up on waiting-on-customer rows, 
     expect(await glyph(up.id).evaluate((el) => getComputedStyle(el).animationDuration)).toBe("2.5s");
   }
 
-  // Admin switch off: the arrows keep direction and colour but stop moving.
+  // Team Lead switch off: Chiew sees it read only, Rina K. turns it off; the arrows keep direction and colour but stop moving.
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const sw = page.getByRole("menu", { name: "Settings" }).getByRole("switch", { name: "Animate Turn Arrows", exact: true });
   await expect(sw).toHaveAttribute("aria-checked", "true");
+  await expect(sw).toBeDisabled();
+  await expect(page.getByRole("menu", { name: "Settings" }).getByText(SETTINGS_READ_ONLY)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await switchUser(page, "Rina K.");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByText("Arrows beside each chat move to show whose turn it is.")).toBeVisible();
   await sw.click();
   await expect(sw).toHaveAttribute("aria-checked", "false");
   await expect.poll(async () => (await api<{ turnArrowsAnimated: boolean }>("GET", "/v1/settings")).json.turnArrowsAnimated).toBe(false);
   await page.keyboard.press("Escape");
+  await switchUser(page, "Chiew");
   await expect(arrowOf(a.id)).toHaveAttribute("data-turn", "agent");
   expect(await animation(a.id), "setting off: no animation").toBe("none");
   await expect(arrowOf(a.id).locator("path")).toHaveAttribute("d", /^M9 4\.5v8/);
   if (up) expect(await animation(up.id)).toBe("none");
-  expect(rows<{ n: number }>("SELECT COUNT(*) AS n FROM audit_events WHERE action = 'settings.updated' AND target = 'turnArrowsAnimated'")[0].n).toBe(1);
+  expect(rows<{ n: number }>("SELECT COUNT(*) AS n FROM audit_events WHERE action = 'settings.updated' AND target = 'turnArrowsAnimated' AND actor = 'rina'")[0].n).toBe(1);
 
-  // Back on, then the reduced-motion preference keeps them still.
+  // Back on (Rina K. again), then the reduced-motion preference keeps them still.
+  await switchUser(page, "Rina K.");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("menu", { name: "Settings" }).getByRole("switch", { name: "Animate Turn Arrows", exact: true }).click();
+  await sw.click();
+  await expect(sw).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
+  await switchUser(page, "Chiew");
   await expect.poll(() => animation(a.id)).toBe("wb-turn-down");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect.poll(() => animation(a.id)).toBe("none");
@@ -333,8 +351,10 @@ test("Quiet customer: Priya goes quiet, gets Reminder 1 of 2 and Reminder 2 of 2
   const priyaId = (await chats()).find((c) => /Priya|P•+ N\./.test(c.customerName))!.id;
   await expect(action(page, "Use Suggested Reply")).toBeVisible({ timeout: T });
 
-  // Reminders on, 0.5 minute first reminder, demo speed (one setting minute is 10 s).
-  const put = await api("PUT", "/v1/settings/chat-timing", { remindersEnabled: true, firstReminderAfterMin: 0.5, reminderCount: 2, betweenRemindersMin: 1, closeAfterFinalMin: 1, agentWaitAlertMin: 0.5, demoSpeed: true });
+  // Reminders on, 0.5 minute first reminder, demo speed (one setting minute is 10 s). Only a Team Lead may: Chiew is refused, Rina K. sets it.
+  const timing = { remindersEnabled: true, firstReminderAfterMin: 0.5, reminderCount: 2, betweenRemindersMin: 1, closeAfterFinalMin: 1, agentWaitAlertMin: 0.5, demoSpeed: true };
+  expect((await api("PUT", "/v1/settings/chat-timing", timing)).status).toBe(403);
+  const put = await api("PUT", "/v1/settings/chat-timing", timing, await teamLeadAuth(`http://127.0.0.1:${PORTS.api}`));
   expect(put.status).toBe(200);
 
   await page.getByRole("button", { name: "More Chat Actions" }).click();

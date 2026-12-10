@@ -1,13 +1,13 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { MEI, SCRATCH, T, action, composer, inbox, select, thread } from "./helpers";
+import { MEI, SCRATCH, SETTINGS_READ_ONLY, T, action, composer, inbox, select, switchUser, teamLeadAuth, thread } from "./helpers";
 import { PAUSE_WEB, PORTS, startStack, type Stack } from "./pause-stack";
 
 /**
  * Message Sent and the Send Pause (docs/send-pause.md section 4). Mei Ling's chat: the Message Sent line, the paused Send button,
  * the unlock by a customer reply and the unlock by the clock. Runs on its own stack (pause-stack.ts) with SEND_PAUSE=off, reminders
- * and reply consolidation off; the spec turns the pause on through PUT /v1/settings/chat-timing. The agent only clicks what the UI
- * offers; the browser may ask only this machine. Screenshots (1366 x 768, deviceScaleFactor 2) go to <E2E_OUT_DIR>/send-pause.
+ * and reply consolidation off; the spec turns the pause on through PUT /v1/settings/chat-timing as Rina K. (only a Team Lead may change
+ * settings). The agent only clicks what the UI offers; the browser may ask only this machine. Screenshots (1366 x 768, deviceScaleFactor 2) go to <E2E_OUT_DIR>/send-pause.
  */
 let stack: Stack;
 let page: Page;
@@ -16,8 +16,9 @@ const pageErrors: string[] = [];
 const SHOTS = `${SCRATCH}/send-pause`;
 const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${name}.png`, animations: "disabled" });
 const API = `http://127.0.0.1:${PORTS.api}`;
+/** Rina K. (Team Lead) sets the pause; nobody else may. */
 const setPause = async (sendPauseSec: number) => {
-  const r = await fetch(`${API}/v1/settings/chat-timing`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ sendPauseSec }) });
+  const r = await fetch(`${API}/v1/settings/chat-timing`, { method: "PUT", headers: { "content-type": "application/json", ...(await teamLeadAuth(API)) }, body: JSON.stringify({ sendPauseSec }) });
   expect(r.status).toBe(200);
 };
 
@@ -51,6 +52,8 @@ test.afterAll(async () => { await page?.context().close(); stack?.stop(); });
 test("With the pause off by SEND_PAUSE=off there is no Message Sent line; the spec then sets 30 s through the settings route", async () => {
   const r = await fetch(`${API}/v1/settings/chat-timing`);
   expect((await r.json()).sendPauseSec).toBe(0);
+  const signedOut = await fetch(`${API}/v1/settings/chat-timing`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ sendPauseSec: 30 }) });
+  expect(signedOut.status, "no session: refused").toBe(401);
   await setPause(30);
   expect((await (await fetch(`${API}/v1/settings/chat-timing`)).json()).sendPauseSec).toBe(30);
   await select(page, MEI);
@@ -117,18 +120,23 @@ test("A 3 s pause: the line goes by itself after about 3 s and a send during it 
   await setPause(30);
 });
 
-test("Settings: Pause Send After a Reply shows with its caption and saves a new value", async () => {
+test("Settings: Pause Send After a Reply shows with its caption, read only for Chiew; Rina K. saves a new value", async () => {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("menuitem", { name: "Chat Timing Settings" }).click();
   const field = page.getByRole("spinbutton", { name: "Pause Send After a Reply (Sec)" });
   await expect(field).toHaveValue("30", { timeout: T });
   await expect(page.getByText("Send switches off for this long after a reply goes out, or until the customer replies. 0 turns it off.")).toBeVisible();
+  await expect(page.getByText(SETTINGS_READ_ONLY)).toBeVisible();
+  await expect(field).toBeDisabled();
+  await switchUser(page, "Rina K.");
+  await expect(field).toBeEnabled();
   await field.fill("45");
   await page.getByRole("button", { name: "Save Chat Timing" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible({ timeout: T });
   expect((await (await fetch(`${API}/v1/settings/chat-timing`)).json()).sendPauseSec).toBe(45);
   await field.scrollIntoViewIfNeeded();
   await shot("03-settings");
+  await switchUser(page, "Chiew");
 });
 
 test("Nothing left this machine and the page threw no errors", async () => {

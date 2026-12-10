@@ -52,6 +52,28 @@ export async function goTo(page: Page, screen: "Workbench" | "Caira Survey Insig
   await expect(page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: screen, exact: true })).toHaveAttribute("aria-current", "page");
 }
 
+// ---------- people and settings ----------
+
+/** The caption a person without settings.manage sees on every settings control. */
+export const SETTINGS_READ_ONLY = "Only a Team Lead can change settings. Switch to Rina K. to edit.";
+
+/** Header person chip, Switch Demo User (client-side, no reload). Only a Team Lead (Rina K.) may change settings. */
+export async function switchUser(page: Page, name: "Chiew" | "Rina K." | "Aisyah R.") {
+  await page.getByRole("button", { name: /^Signed in as/ }).click();
+  await page.getByRole("menuitemradio", { name: new RegExp(`^${name.replace(".", "\\.")}`) }).click();
+  await expect(page.getByTestId("person-chip")).toContainText(name, { timeout: T });
+}
+
+/**
+ * Bearer header for Rina K. (Team Lead), for settings changed through the API. Signed in from the test process, not the page,
+ * so the page keeps its own session and cookie.
+ */
+export async function teamLeadAuth(apiUrl: string): Promise<{ authorization: string }> {
+  const r = await fetch(`${apiUrl}/v1/auth/demo`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "simulator", agentId: "rina" }) });
+  if (!r.ok) throw new Error(`Rina K. sign-in answered ${r.status}`);
+  return { authorization: `Bearer ${((await r.json()) as { token: string }).token}` };
+}
+
 // ---------- workbench locators ----------
 
 export const inbox = (page: Page) => page.getByRole("navigation", { name: "My chats" });

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
-  JASON, MEI, NADIA, PRIYA, T, action, airis, auditRows, chatIdOf, clickAction, closeWith, composer, dbRows, openApp, openCustomerDetails, rewriteAndSend, row, select, shot, signIn, thread,
+  JASON, MEI, NADIA, PRIYA, SETTINGS_READ_ONLY, T, action, airis, auditRows, chatIdOf, clickAction, closeWith, composer, dbRows, openApp, openCustomerDetails, rewriteAndSend, row, select, shot, signIn, switchUser, thread,
   type App,
 } from "./helpers";
 
@@ -212,30 +212,48 @@ test("Abuse intervention: warning 1, warning 2, polite closure, incident, superv
   expect(customerLines, "the customer kept replying through both warnings").toBeGreaterThanOrEqual(3);
 });
 
-test("Blinking Alerts: the Settings toggle turns blinking off and on again", async () => {
+test("Blinking Alerts: Chiew sees the setting read only; Rina K. (Team Lead) turns blinking off and on again", async () => {
   await select(page, JASON);
   const pill = airis(page).locator(".blink").first();
   const running = () => page.evaluate(() => document.getAnimations().filter((a) => (a as CSSAnimation).animationName === "d3-blink" && a.playState === "running").length);
   // The turn arrows have their own switch (Animate Turn Arrows), so they are not counted here.
   const all = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && !String((a as CSSAnimation).animationName).startsWith("wb-turn")).length);
   const toggle = () => page.getByRole("switch", { name: "Blinking Alerts" });
+  const settings = () => page.getByRole("button", { name: "Settings", exact: true });
+  /** Rina K. flips the switch, then Chiew takes the Workbench back with Jason open. */
+  const teamLeadSets = async (on: boolean) => {
+    await switchUser(page, "Rina K.");
+    await settings().click();
+    await expect(page.getByRole("menu", { name: "Settings" }).getByText(SETTINGS_READ_ONLY)).toHaveCount(0);
+    await expect(toggle()).toHaveAttribute("aria-checked", String(!on));
+    await toggle().click();
+    await expect(toggle()).toHaveAttribute("aria-checked", String(on));
+    await page.keyboard.press("Escape");
+    await switchUser(page, "Chiew");
+    await select(page, JASON);
+  };
 
   await expect(pill, "a very critical item blinks").toBeVisible();
   await expect.poll(running).toBeGreaterThan(0);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  // Chiew is an agent: the value shows, the switch does not move.
+  await settings().click();
+  await expect(page.getByRole("menu", { name: "Settings" }).getByText(SETTINGS_READ_ONLY)).toBeVisible();
   await expect(toggle()).toHaveAttribute("aria-checked", "true");
-  await toggle().click();
-  await expect(toggle()).toHaveAttribute("aria-checked", "false");
+  await expect(toggle()).toBeDisabled();
+  await page.keyboard.press("Escape");
+
+  await teamLeadSets(false);
   await expect(page.locator("html")).toHaveAttribute("data-blink", "off");
+  await expect(pill).toBeVisible({ timeout: T });
   await expect.poll(running).toBe(0);
   await expect.poll(all, "no element has an active animation").toBe(0);
   expect(await pill.evaluate((e) => getComputedStyle(e).animationName)).toBe("none");
+  const changed = auditRows("settings.updated", "blinkEnabled");
+  expect(changed.map((r) => r.actor)).toEqual(["rina"]);
   await shot(page, "07-blink-off");
-  await toggle().click();
-  await expect(toggle()).toHaveAttribute("aria-checked", "true");
+  await teamLeadSets(true);
   await expect(page.locator("html")).toHaveAttribute("data-blink", "on");
   await expect.poll(running).toBeGreaterThan(0);
-  await page.keyboard.press("Escape");
 });
 
 test("Priya plays on and the Ended section holds all four chats, with no page navigation after sign-in", async () => {
