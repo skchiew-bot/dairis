@@ -208,6 +208,10 @@ export const aiUsage = sqliteTable("ai_usage", {
   tokensCached: integer("tokens_cached").notNull().default(0),
   fullHistoryTokensEst: integer("full_history_tokens_est"),
   cacheHit: integer("cache_hit", { mode: "boolean" }).notNull().default(false),
+  /** Governance (docs/behavioral-intelligence.md section 10): the request that caused the call, the prompt version and the call's latency. */
+  correlationId: text("correlation_id"),
+  promptVersion: text("prompt_version"),
+  latencyMs: integer("latency_ms"),
 });
 
 /**
@@ -235,6 +239,8 @@ export const auditEvents = sqliteTable("audit_events", {
   target: text("target"),
   payload: text("payload"),
   at: text("at").notNull(),
+  /** The x-correlation-id of the request that wrote the row (docs/behavioral-intelligence.md section 10). */
+  correlationId: text("correlation_id"),
 });
 
 /** Display settings the administrator can change (key/value). Seeded with blinkEnabled = true; apiActivityVisible and turnArrowsAnimated are read as false and true until saved. */
@@ -341,4 +347,12 @@ export const replyInterventions = sqliteTable("reply_interventions", {
   originals: text("originals").notNull().default("[]"),
   finalText: text("final_text"),
   messagesAvoided: integer("messages_avoided").notNull().default(0),
+  /** Message optimization (docs/behavioral-intelligence.md 5.7). The table is append-only, so the agent's decision is a second row with the same advice_id. */
+  adviceId: text("advice_id"),
+  recommendation: text("recommendation"),
+  /** Who approved sending a substantive recommendation, and when. */
+  approvedBy: text("approved_by"),
+  approvedAt: text("approved_at"),
+  /** confirmed: a message avoided because the agent took the advice. estimated: an avoidable message that went out. */
+  outcome: text("outcome", { enum: ["confirmed", "estimated"] }),
 });

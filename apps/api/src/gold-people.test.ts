@@ -11,7 +11,7 @@ describe("Gold Cases: people, sign-in and access", () => {
 
   it("signs in as Chiew by default and as any seeded person, with role, team and permissions", async () => {
     const def = Session.parse((await g.post("/v1/auth/demo", { mode: "simulator" })).json());
-    expect(def).toMatchObject({ agentId: "chiew", agentName: "Chiew", role: "Agent", team: "Kirana Care EN", permissions: ["gold_case.submit"] });
+    expect(def).toMatchObject({ agentId: "chiew", agentName: "Chiew", role: "Agent", team: "Kirana Care EN", permissions: ["gold_case.submit", "demo.control"] });
     const a = Session.parse((await g.post("/v1/auth/demo", { mode: "simulator", agentId: "aisyah" })).json());
     expect(a).toMatchObject({ agentId: "aisyah", agentName: "Aisyah R.", role: "QA Reviewer", permissions: ["gold_case.submit", "gold_case.review"] });
     expect(g.audits("auth.demo_signed_in").map((r) => JSON.parse(r.payload!))).toEqual([{ mode: "simulator", agentId: "chiew" }, { mode: "simulator", agentId: "aisyah" }]);

@@ -226,7 +226,7 @@ const GoldStep = z.object({ id: z.string(), text: z.string(), kind: z.enum(["ste
 const GoldCheck = z.object({ id: z.string(), text: z.string(), signal: GoldSignal, ...Extras });
 const GoldDifference = z.object({ id: z.string(), topic: z.string(), stepId: z.string(), options: z.array(z.object({ goldCaseId: z.string(), sourceType: z.enum(["qa_interaction", "resolved_case", "authored_example"]), action: z.string() })) });
 const VersionStatus = z.enum(["pending_review", "approved", "returned", "superseded", "withdrawn"]);
-const Permission = z.enum(["gold_case.submit", "gold_case.review", "monitoring.view_team"]);
+const Permission = z.enum(["gold_case.submit", "gold_case.review", "monitoring.view_team", "settings.manage", "demo.control"]);
 const Review = { submittedBy: z.string(), submittedAt: Stamp, assignedReviewer: z.string(), decidedBy: z.string().nullable(), decidedAt: Stamp.nullable(), decisionNote: z.string().nullable() };
 
 export const GoldFile = z.object({

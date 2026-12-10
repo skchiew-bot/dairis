@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { CustomerBurst, SendPauseNext, StruggleAssessment, StruggleCause, StruggleLevel } from "./activity";
+import { AdviceChoice, AssistOffer, DemoSetId, OptimizationAdvice, OptimizationMode, PauseOverride, PauseOverrideReason, PendingSource, ResponseValidation } from "./intelligence";
 
 export * from "./activity";
+export * from "./intelligence";
 
 /**
  * The Airis API contract. Every request, response and event is defined here first,
@@ -58,7 +60,22 @@ export const WhatsAppWebhook = z.object({
 export const ChatAction = z.object({ type: z.enum(["pulse_check", "verify_identity", "request_authorisation"]), auto: z.boolean().optional(), inquiry: z.number().int().min(1).max(20).optional() });
 /** sendAnyway: send a greeting-only reply in warn mode (refused in block mode). See docs/reply-consolidation.md section 3. */
 /** skipNextStep: Send Anyway on a reply the No Next Step rule stopped (docs/next-step-audit-trail.md section 1). The agent stays accountable: it is audited chat.next_step_overridden. */
-export const SendMessage = z.object({ text: z.string().min(1).max(4000), useRewrite: z.boolean().optional(), sendAnyway: z.boolean().optional(), skipNextStep: z.boolean().optional(), articulated: z.lazy(() => ArticulatedSend).optional() });
+export const SendMessage = z.object({
+  text: z.string().min(1).max(4000),
+  useRewrite: z.boolean().optional(),
+  sendAnyway: z.boolean().optional(),
+  skipNextStep: z.boolean().optional(),
+  articulated: z.lazy(() => ArticulatedSend).optional(),
+  // ---- docs/behavioral-intelligence.md ----
+  /** 5.3: send during the cooldown, with a reason (audited chat.send_pause_override). Refused when overrides are off. */
+  pauseOverride: PauseOverride.optional(),
+  /** 5.5: send although the customer is still explaining (audited chat.burst_guard_overridden). */
+  ignoreBurst: z.boolean().optional(),
+  /** 5.6: send although response validation warned (audited chat.validation_acknowledged). Never overrides a block. */
+  acknowledgeWarnings: z.boolean().optional(),
+  /** 5.7: the agent's decision on optimization advice. */
+  advice: AdviceChoice.optional(),
+});
 export const RevealField = z.object({ field: z.enum(["name", "nric", "phone"]), /** Which inquiry's customer to reveal. Default 1. */ inquiry: z.number().int().min(1).max(20).optional() });
 /** no_response: the customer did not reply after the reminders (Airis closes it), or the agent chose No Response. */
 export const CloseChat = z.object({ reason: z.enum(["resolved", "pending_technician", "pending_delivery", "abuse_policy", "no_response"]) });
@@ -105,12 +122,14 @@ export const Event = z.discriminatedUnion("type", [
   // Added for inbox waiting filters and reminders (docs/inbox-reminders-moods.md). Open inboxes refetch GET /v1/chats on either.
   z.object({ type: z.literal("chat.reminder_sent"), chatId: z.string(), number: z.number().int().min(1).max(3), of: z.number().int().min(1).max(3) }),
   /** Published by the scheduler when a chat's waitingOn or waitLevel changes, so the inbox never computes it. */
-  z.object({ type: z.literal("chat.waiting_changed"), chatId: z.string(), waitingOn: z.enum(["agent", "customer"]).nullable(), waitLevel: z.enum(["ok", "overdue", "critical"]).nullable() }),
+  z.object({ type: z.literal("chat.waiting_changed"), chatId: z.string(), waitingOn: z.enum(["agent", "customer", "internal", "external"]).nullable(), waitLevel: z.enum(["ok", "overdue", "critical"]).nullable() }),
   // Reply consolidation: the hold changed (added, merged, delivered, cancelled). The open chat refetches ChatDetail.
   z.object({ type: z.literal("reply.hold_changed"), chatId: z.string(), status: z.enum(["held", "delivered", "cancelled"]) }),
   // Agent Activity (docs/agent-activity.md). activity.updated carries no chatId or agentId, so every Monitoring screen of the world gets it and refetches.
   z.object({ type: z.literal("activity.updated"), personId: z.string() }),
   /** Published when Airis's struggle level for an open chat changes; audited airis.struggle_changed. */
+  /** Demo Control Center: a scenario set started after a reset. The simulator plays it. */
+  z.object({ type: z.literal("demo.run_started"), setId: DemoSetId, startedAt: z.string() }),
   z.object({ type: z.literal("airis.struggle_changed"), chatId: z.string(), agentId: z.string().nullable(), level: StruggleLevel, likelyCause: StruggleCause.nullable() }),
 ]);
 export type Event = z.infer<typeof Event>;
@@ -268,8 +287,12 @@ export const ChatSummary = z.object({
   lastMessage: z.object({ sender: ChatMessage.shape.sender, text: z.string(), sentAt: z.string() }).nullable(),
   createdAt: z.string(),
   // ---- Inbox waiting filters and reminders (docs/inbox-reminders-moods.md section 2). All computed by the API. ----
-  /** agent: the customer wrote last. customer: the agent or Airis wrote last. null: ended or not assigned. */
-  waitingOn: z.enum(["agent", "customer"]).nullable().default(null),
+  /** agent: the customer wrote last. customer: the agent or Airis wrote last. internal and external: a dependency (docs/behavioral-intelligence.md 5.4). null: ended or not assigned. */
+  waitingOn: z.enum(["agent", "customer", "internal", "external"]).nullable().default(null),
+  /** How waitingOn was decided. Null when waitingOn is null. */
+  waitingSource: PendingSource.nullable().default(null),
+  /** For internal and external: who is being waited on, e.g. "Billing team". */
+  waitingNote: z.string().nullable().default(null),
   /** Time of the message that started the current wait. */
   waitingSince: z.string().nullable().default(null),
   /** Time of the customer's last message; the inbox sorts Waiting on Agent by this, newest first. */
@@ -314,6 +337,8 @@ export const ChatDetail = ChatSummary.extend({
   sendPauseNext: SendPauseNext.nullable().default(null),
   /** Airis struggle assessment for this chat (docs/agent-activity.md section 5). Null while tracking is off or the chat is not open. */
   struggle: StruggleAssessment.nullable().default(null),
+  /** 5.8: help Airis offered without being asked, while the struggle level is raised. */
+  assist: AssistOffer.nullable().default(null),
 });
 
 /** POST /v1/chats/{id}/messages. message is null when Airis blocked the draft. */
@@ -386,7 +411,16 @@ export const AdviseDraftResponse = z.object({ chatId: z.string(), text: z.string
 
 /** consolidation is null only when the Airis message check blocked the draft. */
 /** nextStep is set when the No Next Step rule stopped the reply: message is null and nothing was sent. */
-export const SendMessageResponse = z.object({ message: ChatMessage.nullable(), check: MessageCheck, consolidation: ConsolidationOutcome.nullable().default(null), nextStep: NextStepFlag.nullable().default(null) });
+export const SendMessageResponse = z.object({
+  message: ChatMessage.nullable(),
+  check: MessageCheck,
+  consolidation: ConsolidationOutcome.nullable().default(null),
+  nextStep: NextStepFlag.nullable().default(null),
+  /** 5.6: per-criterion validation. message is null when the verdict is block, or warn without acknowledgeWarnings. */
+  validation: ResponseValidation.nullable().default(null),
+  /** 5.7 (recommend mode): advice before transmission. message is null until the agent decides (SendMessage.advice). */
+  optimization: OptimizationAdvice.nullable().default(null),
+});
 
 /** GET /v1/customers/{id}/journey */
 export const Journey = z.object({
@@ -439,7 +473,7 @@ export const ChatTimingSettingsUpdate = ChatTimingSettings.partial();
 export const CHAT_TIMING_DEFAULTS: ChatTimingSettings = { remindersEnabled: true, firstReminderAfterMin: 3, reminderCount: 2, betweenRemindersMin: 3, closeAfterFinalMin: 2, agentWaitAlertMin: 2, demoSpeed: true, sendPauseSec: 30 };
 
 /** 409 body of POST /v1/chats/{id}/messages during the send pause. Nothing is written. */
-export const SendPausedError = z.object({ code: z.literal("send_paused"), message: z.string(), pausedUntil: z.string() });
+export const SendPausedError = z.object({ code: z.literal("send_paused"), message: z.string(), pausedUntil: z.string(), /** 5.3: the agent may send now with one of these reasons. Empty when overrides are off. */ overrideReasons: z.array(z.object({ reason: PauseOverrideReason, label: z.string() })).default([]) });
 export type SendPausedError = z.infer<typeof SendPausedError>;
 
 /** POST /v1/simulator/chats/{id}/quiet (Simulator mode only; 403 in Live Production; audited simulator.customer_quiet). */
@@ -1196,7 +1230,7 @@ export type ImprovementsMetrics = z.infer<typeof ImprovementsMetrics>;
  * The web app uses it after Use Rewrite; sending still re-checks on the server.
  */
 export const CheckDraft = z.object({ text: z.string().min(1).max(4000) });
-export const CheckDraftResponse = z.object({ chatId: z.string(), text: z.string(), check: MessageCheck, advisories: DraftAdvisories.nullable().default(null), /** Articulator AI: how well the draft suits this customer. Null when the chat has no reader. */ articulator: z.lazy(() => ArticulatorCheck).nullable().default(null), /** No Next Step: always returned by a check. */ nextStep: NextStepFlag.nullable().default(null) });
+export const CheckDraftResponse = z.object({ chatId: z.string(), text: z.string(), check: MessageCheck, /** 5.6: the same per-criterion validation sending runs. */ validation: ResponseValidation.nullable().default(null), advisories: DraftAdvisories.nullable().default(null), /** Articulator AI: how well the draft suits this customer. Null when the chat has no reader. */ articulator: z.lazy(() => ArticulatorCheck).nullable().default(null), /** No Next Step: always returned by a check. */ nextStep: NextStepFlag.nullable().default(null) });
 
 /**
  * POST /v1/chats/{id}/case: opens (new), reopens (reopen) or attaches to (follow_up) the case Airis recommends,
@@ -1221,7 +1255,8 @@ export const OpenCaseResponse = z.object({
 // =====================================================================================
 
 /** monitoring.view_team: Agent Monitoring shows the whole team (docs/agent-activity.md section 8); without it a person sees only their own figures. */
-export const Permission = z.enum(["gold_case.submit", "gold_case.review", "monitoring.view_team"]);
+/** settings.manage: change any setting. demo.control: the Demo Control Center (Simulator only). */
+export const Permission = z.enum(["gold_case.submit", "gold_case.review", "monitoring.view_team", "settings.manage", "demo.control"]);
 export type Permission = z.infer<typeof Permission>;
 
 /** GET /v1/auth/demo-users: the seeded demo people the header can switch between. */
@@ -1725,6 +1760,8 @@ export const HoldCancelResponse = z.object({ chatId: z.string(), parts: z.array(
 const seconds = (min: number, max: number) => z.number().int().min(min).max(max);
 /** GET and PUT /v1/settings/reply-consolidation (each changed key audited settings.updated). REPLY_CONSOLIDATION=off turns every queue off by default. */
 export const ReplyConsolidationSettings = z.object({
+  /** 5.7: recommend (default) advises before transmission and holds nothing; hold is the earlier automatic hold and merge. REPLY_CONSOLIDATION_MODE=hold sets the default. */
+  mode: OptimizationMode.default("recommend"),
   greetingMode: z.enum(["warn", "block"]),
   holdSeconds: seconds(3, 30),
   waitingNoteMaxHoldSeconds: seconds(10, 60),
@@ -1895,8 +1932,8 @@ export const ArticulatorKeep = z.object({ draftHash: z.string().min(1).max(64) }
 export const ArticulatorKeepResponse = z.object({ ok: z.literal(true) });
 
 /** POST /v1/chats/{id}/waiting: the agent says whose turn it is. setAt is null when the request matched the last-message rule and cleared the switch. */
-export const SetWaiting = z.object({ waitingOn: z.enum(["agent", "customer"]) });
-export const SetWaitingResponse = z.object({ chatId: z.string(), waitingOn: z.enum(["agent", "customer"]), waitingSince: z.string().nullable(), setAt: z.string().nullable() });
+export const SetWaiting = z.object({ waitingOn: z.enum(["agent", "customer", "internal", "external"]), /** internal and external only: who is being waited on. */ note: z.string().trim().max(80).optional() });
+export const SetWaitingResponse = z.object({ chatId: z.string(), waitingOn: z.enum(["agent", "customer", "internal", "external"]), waitingSince: z.string().nullable(), setAt: z.string().nullable() });
 export type SetWaiting = z.infer<typeof SetWaiting>;
 
 /** On a customer message that shows confusion. explain is the text Explain Simply puts in the reply box. */

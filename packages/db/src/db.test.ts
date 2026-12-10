@@ -80,9 +80,9 @@ describe("demo database", () => {
   it("seeds the demo people with roles and permissions; reviewers take no chats", () => {
     const rows = sqlite.prepare("SELECT id, name, role, permissions, max_slots AS maxSlots, status FROM agents ORDER BY rowid").all() as { id: string; name: string; role: string; permissions: string; maxSlots: number; status: string }[];
     expect(rows.map((r) => [r.id, r.name, r.role, JSON.parse(r.permissions), r.maxSlots, r.status])).toEqual([
-      ["chiew", "Chiew", "Agent", ["gold_case.submit"], 3, "offline"],
+      ["chiew", "Chiew", "Agent", ["gold_case.submit", "demo.control"], 3, "offline"],
       ["aisyah", "Aisyah R.", "QA Reviewer", ["gold_case.submit", "gold_case.review"], 0, "offline"],
-      ["rina", "Rina K.", "Team Lead", ["gold_case.submit", "gold_case.review", "monitoring.view_team"], 0, "offline"],
+      ["rina", "Rina K.", "Team Lead", ["gold_case.submit", "gold_case.review", "monitoring.view_team", "settings.manage", "demo.control"], 0, "offline"],
     ]);
   });
 

@@ -49,6 +49,8 @@ export const CustomerBurst = z.object({
   lastAt: z.string(),
   /** Sentence case, from agent-activity.yaml, e.g. "The customer sent 4 messages in 20 seconds. Read them all, then answer in one reply." */
   text: z.string(),
+  /** While the customer is still explaining: the time the burst counts as settled (last message plus burstSettleSec). Null once settled. */
+  settlesAt: z.string().nullable().default(null),
 });
 export type CustomerBurst = z.infer<typeof CustomerBurst>;
 
@@ -137,10 +139,14 @@ export const EffortBreakdown = z.object({
   activeSec: sec,
   inactiveFocusSec: sec,
   composeSec: sec,
-  /** Assigned and waiting on the agent side. */
+  /** Total time the customer waited on the company side after assignment: agentWaitSec + internalWaitSec + externalWaitSec. */
   customerWaitSec: sec,
-  /** Part of customerWaitSec: the agent had set Waiting for Agent by hand (checking with another team). */
+  /** Waiting on the agent (last-message rule or set by hand). */
+  agentWaitSec: sec,
+  /** Waiting on an internal investigation (another team). */
   internalWaitSec: sec,
+  /** Waiting on an external dependency (courier, bank, technician, partner). */
+  externalWaitSec: sec,
   waitingOnCustomerSec: sec,
   /** First customer message to assignment. */
   queueSec: sec,
@@ -154,7 +160,7 @@ export const EffortBreakdown = z.object({
 export type EffortBreakdown = z.infer<typeof EffortBreakdown>;
 
 /** One span of the chat's wait timeline. Spans never overlap. to is null while it runs. */
-export const WaitSpan = z.object({ party: z.enum(["queue", "agent", "internal", "customer"]), from: z.string(), to: z.string().nullable() });
+export const WaitSpan = z.object({ party: z.enum(["queue", "agent", "internal", "external", "customer"]), from: z.string(), to: z.string().nullable() });
 export type WaitSpan = z.infer<typeof WaitSpan>;
 
 // ---------- Struggle detection (docs/agent-activity.md section 5) ----------
@@ -196,7 +202,7 @@ export type StruggleAssessment = z.infer<typeof StruggleAssessment>;
 
 // ---------- Agent Monitoring (docs/agent-activity.md section 8) ----------
 
-export const PendingParty = z.enum(["agent", "customer", "internal"]);
+export const PendingParty = z.enum(["agent", "customer", "internal", "external"]);
 export type PendingParty = z.infer<typeof PendingParty>;
 
 /** One interaction on Agent Monitoring. Customer names are masked. */
@@ -249,6 +255,24 @@ export const AgentDayFigures = z.object({
 });
 export type AgentDayFigures = z.infer<typeof AgentDayFigures>;
 
+/** Cooldown effectiveness (docs/behavioral-intelligence.md section 5.3): did agents use the cooldown to attend to other customers? */
+export const PacingFigures = z.object({
+  pauses: z.number().int().nonnegative(),
+  /** Pauses during which the agent opened another chat. */
+  redirected: z.number().int().nonnegative(),
+  /** Pauses during which the agent replied to another customer who was waiting. */
+  servedOther: z.number().int().nonnegative(),
+  overrides: z.number().int().nonnegative(),
+  essentialBypasses: z.number().int().nonnegative(),
+  /** redirected / pauses, 0 to 1, two decimals; 0 when there are no pauses. */
+  redirectRate: z.number().min(0).max(1),
+  /** Longest wait among the agent's other customers when the pause began, and when it ended, averaged over pauses that had another customer waiting. */
+  avgOtherWaitAtStartSec: sec,
+  avgOtherWaitAtEndSec: sec,
+});
+export type PacingFigures = z.infer<typeof PacingFigures>;
+export const EMPTY_PACING: PacingFigures = { pauses: 0, redirected: 0, servedOther: 0, overrides: 0, essentialBypasses: 0, redirectRate: 0, avgOtherWaitAtStartSec: 0, avgOtherWaitAtEndSec: 0 };
+
 export const AgentActivity = z.object({
   agentId: z.string(),
   name: z.string(),
@@ -263,6 +287,8 @@ export const AgentActivity = z.object({
   /** Open interactions of this agent at level help, and at level watch. */
   needsHelp: z.number().int().nonnegative(),
   watch: z.number().int().nonnegative(),
+  /** Today's cooldowns and what the agent did during them. */
+  pacing: PacingFigures.default(EMPTY_PACING),
 });
 export type AgentActivity = z.infer<typeof AgentActivity>;
 
@@ -310,6 +336,8 @@ export const MonitoringOverview = z.object({
   /** Open first (help, then watch, then longest wait), then ended today, newest first. */
   interactions: z.array(InteractionEffort),
   channels: z.array(ChannelEffort),
+  /** Cooldown effectiveness across the agents in scope. */
+  pacing: PacingFigures.default(EMPTY_PACING),
   /** Newest first, at most 30. */
   recent: z.array(ActivityFeedItem).max(30),
   /** Always on screen. */

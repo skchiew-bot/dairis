@@ -10,7 +10,7 @@ staff:
     name: Chiew
     role: Agent
     team: Kirana Care EN
-    permissions: [gold_case.submit]
+    permissions: [gold_case.submit, demo.control]
   - id: aisyah
     name: Aisyah R.
     role: QA Reviewer
@@ -20,7 +20,7 @@ staff:
     name: Rina K.
     role: Team Lead
     team: Kirana Care EN
-    permissions: [gold_case.submit, gold_case.review, monitoring.view_team]
+    permissions: [gold_case.submit, gold_case.review, monitoring.view_team, settings.manage, demo.control]
 
 # Teams a Gold Case or Playbook can be scoped to. An agent sees guidance only for their own team.
 teams: [Kirana Care EN, Kirana Care BM, Kirana Business Care]
