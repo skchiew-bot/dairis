@@ -1,3 +1,4 @@
+import { readSimulatorKey, SIMULATOR_KEY_HEADER } from "./key.js";
 import { caseIdFromSubject, customerEmail, MailpitClient, sendMail } from "@dairis/mail";
 import { loadScenarios, playedScenario, type ChatScenario, type ScenarioChannel } from "@dairis/scenarios";
 import { randomUUID } from "node:crypto";
@@ -78,6 +79,8 @@ export function mailFromEnv(env: Record<string, string | undefined> = process.en
 
 export interface SimulatorOptions {
   apiUrl: string;
+  /** The simulator's private key. Default: SIMULATOR_KEY, or the key file beside the database. */
+  key?: () => string;
   /** Mailpit settings for survey replies. Default: from the environment. */
   mail?: SimMail;
   timings?: Partial<SimTimings>;
@@ -128,13 +131,48 @@ export const CORRELATION_HEADER = "x-correlation-id";
 export const simulatorCorrelationId = () => `sys-sim-${randomUUID()}`;
 
 /** fetch with a fresh correlation id on every call to the API. Calls to other hosts (Mailpit) are left as they are. */
-export function correlatedFetch(api: string, base: typeof fetch = globalThis.fetch): typeof fetch {
+export function correlatedFetch(api: string, base: typeof fetch = globalThis.fetch, key: () => string = () => ""): typeof fetch {
   return (input, init = {}) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (!url.startsWith(api)) return base(input, init);
     const headers = new Headers(init.headers);
     headers.set(CORRELATION_HEADER, simulatorCorrelationId());
+    // The simulator's private key goes to the API only, never to another host.
+    const k = key();
+    if (k) headers.set(SIMULATOR_KEY_HEADER, k);
     return base(input, { ...init, headers });
+  };
+}
+
+/**
+ * The key as the simulator holds it: SIMULATOR_KEY, or the file the API creates on its first start. Read again while empty (the API
+ * may start after the simulator) and after a 401 (the key file was replaced), so the simulator never needs restarting for it.
+ */
+export function simulatorKeyHolder(read: () => string = () => readSimulatorKey()) {
+  let cached = "";
+  return {
+    get: () => (cached ||= read()),
+    forget: () => void (cached = ""),
+  };
+}
+
+/**
+ * The simulator's fetch: the correlation id and the key on every API call. A 401 from the API means the key is wrong or missing, so the
+ * key is read again on the next call, and the operator is told once (until a call succeeds) why no customer arrives.
+ */
+export function simulatorFetch(api: string, base: typeof fetch, keys: ReturnType<typeof simulatorKeyHolder>, log: (line: string) => void): typeof fetch {
+  const keyed = correlatedFetch(api, base, keys.get);
+  let told = false;
+  return async (input, init) => {
+    const res = await keyed(input, init);
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (!url.startsWith(api)) return res;
+    if (res.status === 401) {
+      keys.forget();
+      if (!told) log("the API refused the simulator's key (401): the API and the simulator must share data/simulator.key, or the same SIMULATOR_KEY");
+      told = true;
+    } else if (res.ok) told = false;
+    return res;
   };
 }
 
@@ -160,11 +198,11 @@ export function playlistOf(scenarios: ChatScenario[], run: DemoRunInfo | null): 
 }
 
 export function createSimulator(opts: SimulatorOptions) {
-  // Every API call below goes through this fetch, so each post carries its own correlation id.
-  const fetch = correlatedFetch(opts.apiUrl.replace(/\/$/, ""));
+  // Every API call below goes through this fetch, so each post carries its own correlation id and the simulator's key.
+  const log = opts.log ?? (() => undefined);
+  const fetch = simulatorFetch(opts.apiUrl.replace(/\/$/, ""), globalThis.fetch, simulatorKeyHolder(opts.key), log);
   const t: SimTimings = { ...DEFAULT_TIMINGS, ...opts.timings };
   const scenarios = loadScenarios().chats;
-  const log = opts.log ?? (() => undefined);
   /**
    * Demo Control Center (docs/behavioral-intelligence.md section 7): the running set from GET /v1/demo/run. Read on every connect and on
    * demo.run_started. Until a set has run, `played` is the scenarios as written, so the scripted run is exactly as before.
@@ -192,12 +230,6 @@ export function createSimulator(opts: SimulatorOptions) {
   let stopped = false;
   let connected = false;
   let abort: AbortController | null = null;
-  /**
-   * The simulator's own Simulator-mode session, from its sign-in. Sent with the simulator-only routes (inquiry, Articulator AI and
-   * approval turns): with Live Production switched on, the API refuses those routes to a request with no session.
-   */
-  let token = "";
-  const authed = (extra: Record<string, string> = {}) => (token ? { ...extra, authorization: `Bearer ${token}` } : extra);
   let firstConnect: (() => void) | null = null;
   /** Chats whose reply was held back because the presenter pressed Customer Goes Quiet. They resume when the chat may talk again. */
   const skipped = new Set<string>();
@@ -307,7 +339,7 @@ export function createSimulator(opts: SimulatorOptions) {
   async function readRun(fresh: boolean) {
     let next: DemoRunInfo;
     try {
-      const res = await fetch(`${api}/v1/demo/run`, { headers: authed() });
+      const res = await fetch(`${api}/v1/demo/run`);
       if (!res.ok) return;
       next = (await res.json()) as DemoRunInfo;
     } catch {
@@ -368,14 +400,14 @@ export function createSimulator(opts: SimulatorOptions) {
     for (let i = 0; i < 4 && !stopped; i++) {
       let turn: { action: string; inquiry?: number; text?: string };
       try {
-        const res = await fetch(`${api}/v1/simulator/chats/${chatId}/inquiry-turn`, { headers: authed() });
+        const res = await fetch(`${api}/v1/simulator/chats/${chatId}/inquiry-turn`);
         if (!res.ok) return acted;
         turn = (await res.json()) as typeof turn;
       } catch {
         return acted;
       }
       if (turn.action === "authorise" && turn.inquiry) {
-        const res = await fetch(`${api}/v1/simulator/chats/${chatId}/inquiries/${turn.inquiry}/authorise`, { method: "POST", headers: authed() });
+        const res = await fetch(`${api}/v1/simulator/chats/${chatId}/inquiries/${turn.inquiry}/authorise`, { method: "POST" });
         log(`${sc.customer.fullName} · inquiry ${turn.inquiry} · account holder approval ${res.ok ? "sent" : `answered ${res.status}`}`);
         return true;
       }
@@ -399,7 +431,7 @@ export function createSimulator(opts: SimulatorOptions) {
   async function articulatorReply(chatId: string, sc: ChatScenario): Promise<boolean> {
     let turn: { action: string; text?: string };
     try {
-      const res = await fetch(`${api}/v1/simulator/chats/${chatId}/articulator-turn`, { headers: authed() });
+      const res = await fetch(`${api}/v1/simulator/chats/${chatId}/articulator-turn`);
       if (!res.ok) return false;
       turn = (await res.json()) as typeof turn;
     } catch {
@@ -694,12 +726,10 @@ export function createSimulator(opts: SimulatorOptions) {
   }
 
   async function connectOnce() {
-    const signIn = await fetch(`${api}/v1/auth/demo`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "simulator" }) });
-    if (!signIn.ok) throw new Error(`sign-in answered ${signIn.status}`);
-    ({ token } = (await signIn.json()) as { token: string });
+    // No person signs in: the simulator proves itself with its key, so nothing it does is recorded as a member of staff.
     await readRun(false);
     abort = new AbortController();
-    const res = await fetch(`${api}/v1/events?world=all&token=${encodeURIComponent(token)}`, { signal: abort.signal });
+    const res = await fetch(`${api}/v1/events?world=all`, { signal: abort.signal });
     if (!res.ok || !res.body) throw new Error(`event stream answered ${res.status}`);
     const reader = res.body.getReader();
     const dec = new TextDecoder();

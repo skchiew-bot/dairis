@@ -5,6 +5,7 @@ import { schema } from "@dairis/db";
 import { applyCaseAction } from "./airis/cases.js";
 import { PHONES } from "./workbench.helpers.js";
 import { signIn, useGoldApp } from "./gold.helpers.js";
+import { ANONYMOUS } from "./testing.js";
 
 describe("Gold Cases: people, sign-in and access", () => {
   const g = useGoldApp();
@@ -30,10 +31,10 @@ describe("Gold Cases: people, sign-in and access", () => {
 
   it("needs a session on every gold-cases and playbooks route (401 Sign in first)", async () => {
     for (const url of ["/v1/gold-cases", "/v1/gold-cases/taxonomy", "/v1/gold-cases/queue", "/v1/gold-cases/GC-011", "/v1/playbooks", "/v1/playbooks/PB-021"]) {
-      const r = await g.app.inject(url);
+      const r = await g.app.inject({ url: url, headers: ANONYMOUS });
       expect([url, r.statusCode, r.json()]).toEqual([url, 401, { error: "Sign in first" }]);
     }
-    for (const url of ["/v1/gold-cases", "/v1/playbooks", "/v1/playbooks/draft"]) expect((await g.post(url, {})).statusCode).toBe(401);
+    for (const url of ["/v1/gold-cases", "/v1/playbooks", "/v1/playbooks/draft"]) expect((await g.app.inject({ method: "POST", url, payload: {}, headers: ANONYMOUS })).statusCode).toBe(401);
   });
 
   it("never gives a chat to a reviewer with no slots, even when they go available", async () => {

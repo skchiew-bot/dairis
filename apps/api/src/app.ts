@@ -1,3 +1,5 @@
+import { resolveSimulatorKey } from "./auth/simulatorKey.js";
+import { registerAccess } from "./auth/access.js";
 import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import fastifyStatic from "@fastify/static";
@@ -101,10 +103,13 @@ export async function buildApp(opts: BuildOptions = {}): Promise<App> {
       LIVE_ARRIVAL_MIN_SECONDS: process.env.LIVE_ARRIVAL_MIN_SECONDS,
       LIVE_ARRIVAL_MAX_SECONDS: process.env.LIVE_ARRIVAL_MAX_SECONDS,
       LIVE_PERSONA_ORDER: process.env.LIVE_PERSONA_ORDER,
+      SIMULATOR_KEY: process.env.SIMULATOR_KEY,
+      SIMULATOR_KEY_FILE: process.env.SIMULATOR_KEY_FILE,
     },
     sessions: new Sessions(),
     scenarios: loadScenarios(),
   } as AppContext;
+  ctx.simulatorKey = resolveSimulatorKey(ctx.env, { inMemory: !!opts.db });
   // A real provider without its key falls back to mock (see GET /v1/meta); an unknown provider name fails fast.
   const liveModels = opts.liveModels ?? createLiveModels(ctx.env, livePersonaScenarios(ctx.scenarios), ctx.scenarios.live);
   ctx.ai = new AiService(ctx.db, createModels(ctx.env, ctx.scenarios.chats, ctx.scenarios.surveys, ctx.scenarios.gold), thresholdFrom(ctx.env), liveModels, makeEnrich(ctx));
@@ -120,6 +125,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<App> {
   // the correlation id, the request timing window, and settings.manage on every settings route that changes a value.
   registerCorrelation(app);
   registerRequestTiming(app, ctx);
+  registerAccess(app, ctx);
   guardSettingsRoutes(app, ctx);
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof HttpError) return reply.status(err.statusCode).send(err.body ?? { error: err.message });

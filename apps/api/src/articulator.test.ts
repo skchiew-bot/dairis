@@ -6,7 +6,7 @@ import { schema } from "@dairis/db";
 import { AiService } from "./ai/service.js";
 import type { AirisModel } from "./ai/types.js";
 import { draftHash, hardWordsIn, hintFor, lowerLevel, noteFor, readerName, ruleCheck, simplerText, verdictOf, type ReaderCtx } from "./articulator/rules.js";
-import { makeTestApp, PHONES, waPayload } from "./testing.js";
+import { makeTestApp, PHONES, waPayload, ANONYMOUS, TEST_SIMULATOR_KEY } from "./testing.js";
 import { createSimulator } from "../../simulator/src/simulator.js";
 import { hashPassword } from "./auth/livePassword.js";
 import { useWorkbenchApp } from "./workbench.helpers.js";
@@ -449,10 +449,10 @@ describe("Keep Mine, the demo draft and the 403", () => {
       await app.inject({ method: "POST", url: "/v1/agents/chiew/status", payload: { status: "available" } });
       await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", payload: waPayload(PHONES.meiLing, "Hello", "lp-1") });
       await app.ctx.engine.settled();
-      const token = (await app.inject({ method: "POST", url: "/v1/auth/demo", payload: { mode: "production" } })).json().token as string;
+      const token = app.ctx.sessions.create("chiew", "production", "ewallet").token;
       const url = `/v1/simulator/chats/${MEI}/articulator-turn`;
-      expect((await app.inject(url)).statusCode).toBe(403);
-      expect((await app.inject({ method: "GET", url, headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(403);
+      expect((await app.inject({ url, headers: ANONYMOUS })).statusCode).toBe(401);
+      expect((await app.inject({ method: "GET", url, headers: { ...ANONYMOUS, authorization: `Bearer ${token}` } })).statusCode).toBe(403);
     } finally {
       await app.close();
     }
@@ -519,7 +519,7 @@ describe("the simulator process and a confused customer", () => {
     await h.online();
     await h.app.listen({ port: 0, host: "127.0.0.1" });
     const base = `http://127.0.0.1:${(h.app.server.address() as { port: number }).port}`;
-    const sim = createSimulator({ apiUrl: base, timings: { arrivalMs: 100000, replyMinMs: 30, replyMaxMs: 30, gapMs: 5, reconnectMs: 50 } });
+    const sim = createSimulator({ apiUrl: base, key: () => TEST_SIMULATOR_KEY, timings: { arrivalMs: 100000, replyMinMs: 30, replyMaxMs: 30, gapMs: 5, reconnectMs: 50 } });
     await sim.start();
     await say(PHONES.meiLing, "My home WiFi keeps dropping every evening. I already restarted the router.");
     const until = async (cond: () => boolean | Promise<boolean>, label: string) => {
@@ -551,11 +551,11 @@ describe("the simulator process and a confused customer", () => {
 });
 
 describe("the simulator process with Live Production switched on", () => {
-  it("still plays the confused customer: its own Simulator session opens the simulator-only routes", async () => {
+  it("still plays the confused customer: the simulator's key opens the demo controls, and nobody gets 401", async () => {
     const app = await makeTestApp({ AIRIS_AUTO_DELAY_MS: 0, LIVE_PRODUCTION_ENABLED: "true", LIVE_USERNAME: "demo-owner", LIVE_PASSWORD_HASH: hashPassword("test-throwaway-password") });
     try {
-      // With Live on, a simulator-only route refuses a request that has no session.
-      expect((await app.inject(`/v1/simulator/chats/${MEI}/articulator-turn`)).statusCode).toBe(403);
+      // A request with neither the simulator's key nor a session is refused before the route runs.
+      expect((await app.inject({ url: `/v1/simulator/chats/${MEI}/articulator-turn`, headers: ANONYMOUS })).statusCode).toBe(401);
       const token = (await app.inject({ method: "POST", url: "/v1/auth/demo", payload: { mode: "simulator" } })).json().token as string;
       const headers = { authorization: `Bearer ${token}` };
       const p = (url: string, payload?: object) => app.inject({ method: "POST", url, payload, headers });
@@ -571,7 +571,7 @@ describe("the simulator process with Live Production switched on", () => {
       await p("/v1/agents/chiew/status", { status: "available" });
       await app.listen({ port: 0, host: "127.0.0.1" });
       const base = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
-      const sim = createSimulator({ apiUrl: base, timings: { arrivalMs: 100000, replyMinMs: 30, replyMaxMs: 30, gapMs: 5, reconnectMs: 50 } });
+      const sim = createSimulator({ apiUrl: base, key: () => TEST_SIMULATOR_KEY, timings: { arrivalMs: 100000, replyMinMs: 30, replyMaxMs: 30, gapMs: 5, reconnectMs: 50 } });
       await sim.start();
       try {
         await p("/v1/channels/whatsapp/webhook", waPayload(PHONES.meiLing, "My home WiFi keeps dropping every evening. I already restarted the router."));

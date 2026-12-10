@@ -5,7 +5,7 @@ import { schema } from "@dairis/db";
 import { customerEmail, sendMail } from "@dairis/mail";
 import { startFakeMailpit, type FakeMailpit } from "../../../tests/support/fake-mailpit.js";
 import { EmotionOut } from "./ai/types.js";
-import { makeTestApp } from "./testing.js";
+import { makeTestApp, ANONYMOUS } from "./testing.js";
 import type { App } from "./app.js";
 
 const FROM = "caira-survey@kirana.demo";
@@ -217,9 +217,10 @@ describe("evaluations", () => {
     expect(audit("evaluation.recommendation_approved")).toHaveLength(1);
   });
 
-  it("records 'admin' when no one is signed in, and refuses what cannot be approved", async () => {
+  it("needs a signed-in person (401 for nobody), records who approved, and refuses what cannot be approved", async () => {
+    expect((await post("/v1/evaluations/EV-88213/recommendation/approve", {}, ANONYMOUS)).statusCode).toBe(401);
     const res = await post("/v1/evaluations/EV-88213/recommendation/approve", {});
-    expect(ApproveRecommendationResponse.parse(res.json()).approver).toBe("admin");
+    expect(ApproveRecommendationResponse.parse(res.json()).approver).toBe("chiew");
     const low = await post("/v1/evaluations/EV-88140/recommendation/approve", {});
     expect(low.statusCode).toBe(409);
     expect(ApprovalConflict.parse(low.json()).code).toBe("approval_not_required");

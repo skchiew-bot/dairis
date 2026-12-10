@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { CheckDraftResponse, SendMessageResponse, VALIDATION_DEFAULTS, ValidationGovernance } from "@dairis/contracts";
 import { schema } from "@dairis/db";
 import { loadScenarios } from "@dairis/scenarios";
-import { makeTestApp, PHONES, waPayload } from "./testing.js";
+import { makeTestApp, PHONES, waPayload, ANONYMOUS } from "./testing.js";
 import { signIn } from "./gold.helpers.js";
 import type { App } from "./app.js";
 import type { AppEnv } from "./context.js";
@@ -168,7 +168,7 @@ describe("GET and PUT /v1/settings/validation", () => {
     const app = await makeTestApp();
     apps.push(app);
     expect(ValidationGovernance.parse((await app.inject("/v1/settings/validation")).json())).toEqual(VALIDATION_DEFAULTS);
-    expect((await app.inject({ method: "PUT", url: "/v1/settings/validation", payload: { actions: { relevance: "off" } } })).statusCode).toBe(401);
+    expect((await app.inject({ method: "PUT", url: "/v1/settings/validation", payload: { actions: { relevance: "off" } }, headers: ANONYMOUS })).statusCode).toBe(401);
     const chiew = await signIn(app, "chiew");
     const denied = await app.inject({ method: "PUT", url: "/v1/settings/validation", headers: { authorization: `Bearer ${chiew.token}` }, payload: { actions: { relevance: "off" } } });
     expect(denied.statusCode).toBe(403);

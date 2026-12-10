@@ -31,6 +31,12 @@ LIVE_PASSWORD_HASH=scrypt:<salt>:<hash>
 - Optional: `ANTHROPIC_MODEL` (default claude-haiku-5-5), `AI_PROVIDER_LIVE`, `FREE_TEXT_MODE=true`,
   `LIVE_MAX_CUSTOMERS` (default 12), `LIVE_DAILY_BUDGET_RM` (default 10).
 - The key stays in the API process; it is never built into the image.
+- The chat simulator's private key needs no setting. On first start the API writes a random one to
+  `/app/data/simulator.key` (on the mounted volume, readable by the container's user only) and the
+  simulator, in the same container, reads it from there. It lets the simulator post the channel
+  webhooks and customer turns, which no visitor's session can. To set your own instead, add
+  `SIMULATOR_KEY=<at least 32 characters>` to the environment. To change it, delete the file and
+  restart. Never put it in the web app.
 
 ## Cloudflare Tunnel
 Public hostname → service `HTTP` `localhost:<published port>` (cloudflared on the server).

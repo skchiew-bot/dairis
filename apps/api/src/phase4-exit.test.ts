@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { AirisPanel, ChatActionResponse, CloseChatResponse, EmailInbound, LiveChatWebhook, SendMessageResponse, WhatsAppWebhook } from "@dairis/contracts";
 import { schema } from "@dairis/db";
+import { SIMULATOR_KEY_HEADER } from "./auth/simulatorKey.js";
 import { createSimulator, customerPost, whatsappPayload } from "../../simulator/src/simulator.js";
 import { loadScenarios } from "@dairis/scenarios";
-import { makeTestApp } from "./testing.js";
+import { makeTestApp, TEST_SIMULATOR_KEY } from "./testing.js";
 import type { App } from "./app.js";
 
 /**
@@ -19,7 +20,7 @@ beforeEach(async () => {
   app = await makeTestApp({ AIRIS_AUTO_DELAY_MS: 40 });
   await app.listen({ port: 0, host: "127.0.0.1" });
   base = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
-  sim = createSimulator({ apiUrl: base, timings: { arrivalMs: 120, replyMinMs: 10, replyMaxMs: 25, gapMs: 5, reconnectMs: 50 } });
+  sim = createSimulator({ apiUrl: base, key: () => TEST_SIMULATOR_KEY, timings: { arrivalMs: 120, replyMinMs: 10, replyMaxMs: 25, gapMs: 5, reconnectMs: 50 } });
   await sim.start();
 });
 afterEach(async () => {
@@ -27,7 +28,8 @@ afterEach(async () => {
   await app.close();
 });
 
-const call = (path: string, init?: RequestInit) => fetch(base + path, { ...init, headers: { "content-type": "application/json" } });
+/** The presenter (Chiew, signed in) and the simulator share the demo laptop: each call carries Chiew's session and the simulator's key. */
+const call = (path: string, init?: RequestInit) => fetch(base + path, { ...init, headers: { "content-type": "application/json", authorization: `Bearer ${app.ctx.sessions.create("chiew", "simulator").token}`, [SIMULATOR_KEY_HEADER]: TEST_SIMULATOR_KEY } });
 const postJson = (path: string, body: unknown) => call(path, { method: "POST", body: JSON.stringify(body) });
 const panelOf = async (id: string) => {
   const r = await call(`/v1/chats/${id}/airis`);

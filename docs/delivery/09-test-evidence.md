@@ -11,8 +11,8 @@ Branch `claude/quirky-brown-a188wd`. All runs use the Mock provider, with outsid
 | Check | Command | Result |
 | --- | --- | --- |
 | Types | `pnpm typecheck` | Clean |
-| Unit, API and integration | `pnpm test` (Vitest) | 106 files, 1,206 tests, all passed |
-| Browser (end to end) | `pnpm e2e` (Playwright, Chromium) | 21 spec files, 152 tests, all passed (9.1 min) |
+| Unit, API and integration | `pnpm test` (Vitest) | 107 files, 1,223 tests, all passed |
+| Browser (end to end) | `pnpm e2e` (Playwright, Chromium) | 21 spec files, 152 tests, all passed (8.6 min) |
 
 A failing test was always fixed, never skipped. No test in the suite is skipped or marked as expected to fail.
 
@@ -33,8 +33,12 @@ A failing test was always fixed, never skipped. No test in the suite is skipped 
 
 `apps/api/src/security.test.ts` reads the real route list from the app, so a new route is covered without editing the test.
 
-- **Route sweep.** Without a session, every route answers 401 `{ error }` except a reasoned public list (sign-in, health, channel
-  webhooks, the simulator's routes) and an exact list of routes that are open today (section 5). Never an unhandled 500.
+- **Route sweep.** Without a session, every route answers 401 `{ error }` except an exact public list (sign-in, health, `GET /v1/meta`
+  and the display settings the sign-in page loads). Never an unhandled 500. A new route is closed until it is listed.
+- **The simulator's private key.** The seven simulator-only routes (channel webhooks and customer turns) answer 401 to every person,
+  Chiew included, and work with the key; a wrong, shortened or upper-cased key is 401. With the key alone, only the eleven routes the
+  simulator needs answer. The key does not lift a person's own limits (an Agent with it still gets 403 on the Demo Control Center), and
+  it appears in no response, header or audit row. Chat actions are audited as the person who did them, not the chat's agent.
 - **Settings.** Every settings change answers 403 to an Agent and a QA Reviewer, writes one `access.denied` each and changes nothing;
   a Team Lead's valid change is 200, an invalid one 400.
 - **Masked fields.** Reveal answers 403 before verification (audited `chat.reveal_denied`), needs a signed-in person, and returns one
@@ -46,12 +50,17 @@ A failing test was always fixed, never skipped. No test in the suite is skipped 
 - **Append-only tables.** UPDATE and DELETE are refused through SQL and Drizzle (only rows past the retention period can go).
 - **Hostile input.** Quotes, SQL and `../` in ids, hostile query strings, oversized bodies (413), malformed JSON, a poisoned
   prototype, plain text and unreadable types each answer 4xx with `{ error }`, never 500, and the database is intact.
-- **Two worlds.** A Simulator session, or a request with no session, gets 404 for a Live chat or customer on every route, and a Live
-  session the same for a Simulator chat.
+- **Two worlds.** A Simulator session, or the simulator's key alone, gets 404 for a Live chat or customer on every route, and a Live
+  session the same for a Simulator chat. Only the key may read both worlds' events (`GET /v1/events?world=all`); a person's Simulator
+  session asking for both gets the Simulator world only.
 
 The suite found four real gaps, all fixed before the final run: a request with no session could read and act on Live chats; the
 simulator's demo controls could change a Live chat; reveal worked without a sign-in and was audited as the chat's agent; and a model
-client that threw made every send answer 500.
+client that threw made every send answer 500. Adding the simulator's key then closed three more: about 55 routes that still answered
+without a session, the simulator's Live routes returning a fictional Live customer's full phone and name to anyone, and chat actions
+recorded as the chat's agent whoever made them. It also found that any Simulator session could read the Live world's events with
+`?world=all`; only the key can now. A test that failed now and then led to one more fix: the audit log's phone mask also caught
+digits inside random message and correlation ids (about 1 row in 230), which broke tracing; it now masks only a value that is a phone.
 
 ## 4. Failure and Recovery Suite
 
@@ -121,9 +130,9 @@ inbox showed a sub-second burst as "0 s" while the composer said 1 second.
   in this round (`docs/BUILD_PLAN.md`, Open Items).
 - **Real channels.** Daisy, Meta WhatsApp and the ticketing system are not connected (forbidden until approved), so channel tests use
   the dairis webhooks with fictional customers.
-- **Open routes.** About 55 routes still answer without a session (chat reads and actions on Simulator chats, settings reads, surveys,
-  metrics). They reach Simulator chats only and are pinned as an exact list, so a new open route fails the test. Closing them needs
-  a simulator credential; Simulator sign-in needs no password anyway, so the boundary that matters is the Live world.
-- **Simulator data to anonymous callers.** The simulator's Live routes return a fictional Live customer's full phone and name with no
-  session, because the simulator posts the webhook as that customer. Fixing this also needs a simulator credential.
-- **Actor on chat actions.** Apart from reveal, chat routes record the chat's agent as the actor, whoever calls them.
+- **Simulator sign-in.** Signing in to the Simulator still needs no password, by design: judges pick a fictional demo person. So a
+  route that needs "a session" keeps out a script that has not signed in, not a determined visitor. The Live world keeps its own
+  password and stays off.
+- **One shared key.** The simulator's key is one secret on the host, shared by the API and the simulator through `data/simulator.key`
+  or `SIMULATOR_KEY`. Anyone who can read that file can act as the simulator; it is not rotated automatically (delete the file and
+  restart both processes to change it).

@@ -9,7 +9,8 @@ import { AiService, type Models } from "./ai/service.js";
 import type { AirisModel, AirisRunResult, AirisTask } from "./ai/types.js";
 import { hashPassword } from "./auth/livePassword.js";
 import { applyLevel, applyTone, defaultsFor, detectLanguage, hintFor, labelFor, languageIdOf, offlineRewrite, removeHedges, titleFor, type ArticulateReader } from "./articulator/articulate.js";
-import { freshDb, PHONES, waPayload } from "./testing.js";
+import { freshDb, PHONES, waPayload, TEST_SIMULATOR_KEY } from "./testing.js";
+import { SIMULATOR_KEY_HEADER } from "./auth/simulatorKey.js";
 import { useWorkbenchApp } from "./workbench.helpers.js";
 
 /** Articulate: rewrite a reply on demand (docs/articulate-button.md section 7). Simulated data only, no network. */
@@ -341,8 +342,9 @@ describe("Articulate in Live mode (Sutera Pay)", { timeout: 20_000 }, () => {
   afterEach(async () => { await app?.close(); });
   const boot = async (liveModels?: Models) => {
     const { sqlite, db } = freshDb();
-    app = await buildApp({ db, sqlite, liveModels, env: { AI_PROVIDER: "mock", HEARTBEAT_MS: 15000, AIRIS_AUTO_DELAY_MS: 30000, CHAT_REMINDERS: "off", SEND_PAUSE: "off", NEXT_STEP_CHECK: "off", REPLY_CONSOLIDATION: "off", SMTP_HOST: "", MAILPIT_API: "http://127.0.0.1:1", LIVE_PRODUCTION_ENABLED: "true", LIVE_USERNAME: "demo-owner", LIVE_PASSWORD_HASH: HASH, LIVE_ARRIVAL_MIN_SECONDS: "0", LIVE_ARRIVAL_MAX_SECONDS: "0", LIVE_PERSONA_ORDER: "inquiry_limit" } });
-    const auth = (token?: string) => (token ? { authorization: `Bearer ${token}` } : {});
+    app = await buildApp({ db, sqlite, liveModels, env: { SIMULATOR_KEY: TEST_SIMULATOR_KEY, AI_PROVIDER: "mock", HEARTBEAT_MS: 15000, AIRIS_AUTO_DELAY_MS: 30000, CHAT_REMINDERS: "off", SEND_PAUSE: "off", NEXT_STEP_CHECK: "off", REPLY_CONSOLIDATION: "off", SMTP_HOST: "", MAILPIT_API: "http://127.0.0.1:1", LIVE_PRODUCTION_ENABLED: "true", LIVE_USERNAME: "demo-owner", LIVE_PASSWORD_HASH: HASH, LIVE_ARRIVAL_MIN_SECONDS: "0", LIVE_ARRIVAL_MAX_SECONDS: "0", LIVE_PERSONA_ORDER: "inquiry_limit" } });
+    // No token: the simulator posting the channel webhook, with its key.
+    const auth = (token?: string) => (token ? { authorization: `Bearer ${token}` } : { [SIMULATOR_KEY_HEADER]: TEST_SIMULATOR_KEY });
     const send = (url: string, payload: unknown, token?: string) => app.inject({ method: "POST", url, payload: payload as object, headers: auth(token) });
     const token = Session.parse((await send("/v1/auth/live", { username: "demo-owner", password: PASSWORD })).json()).token;
     expect((await send("/v1/agents/chiew/status", { status: "available" }, token)).statusCode).toBe(200);

@@ -5,7 +5,7 @@ import {
   GoldCaseRevision, Withdraw, ConfirmPlaybookResponse, PlaybookRun, AssistGoldCase, KnowledgeArticle, PlaybookSubmission, StpFlag, ConfirmPlaybookItem, PlaybookDraftRequest,
   AgentStatusResponse, AgentView, AirisPanel, ChatActionResponse, ChatDetail, ChatList, CloseChatResponse, DisplaySettings, CheckDraftResponse, OpenCaseResponse, DisplaySettingsUpdate, CaseAction, Health, Journey, Meta,
   ChatTimingSettings, SimulatorQuietResponse, AccountSearchResponse, SimulatorAnotherAccountResponse, SimulatorEmailResponse,
-  DemoScenarioSets, DemoRunState, DemoCustomerMessageResponse, DemoEvents, DemoChatView, ApiHealthReport, Trace, type DemoSetId, RevealResponse, SendMessageResponse, Session, WebhookResponse,
+  DemoScenarioSets, DemoRunState, DemoCustomerMessageResponse, DemoEvents, DemoChatView, ApiHealthReport, Trace, type DemoSetId, RevealResponse, SendMessageResponse, Session,
   ApproveRecommendationResponse, CoverageMetrics, EvaluationDetail, EvaluationList, ImprovementsMetrics, MailboxReadResponse, ReviewQueue, ReviewResponse,
   ActivitySettings, MonitoringOverview, InteractionEffortDetail, PostActivitySignalsResponse, type PostActivitySignals,
   ArticulateResponse, ArticulatorKeepResponse, ArticulatorQuality, SetWaitingResponse, ChatAuditTrail, NextStepDetails,
@@ -14,7 +14,7 @@ import {
   RoutingMetrics, SendSurveyResponse, SpendMetrics, StartEvaluationResponse, SurveyDetailResponse, SurveyInsightsView,
   HoldSendResponse, HoldCancelResponse, AdviseDraftResponse, ReplyConsolidationSettings, WaOverview, WaRoi, WaBaseline, WaReconciliation, WaInterventionList, WaLlmCallList, WaServiceMessageList,
   type EvaluationListQuery, type ReviewSubmission, type SendSurvey, type StartEvaluation,
-  type ArticulateRequest, type AccountSearch, type AddInquiry, type ChatAction, type CloseChat,  type RevealField, type SendMessage, type SetAgentStatus, type DemoSignIn, type LiveSignIn, type Intervention, type WhatsAppWebhook,
+  type ArticulateRequest, type AccountSearch, type AddInquiry, type ChatAction, type CloseChat,  type RevealField, type SendMessage, type SetAgentStatus, type DemoSignIn, type LiveSignIn, type Intervention,
 } from "@dairis/contracts";
 import { CORRELATION_HEADER } from "@dairis/contracts";
 import { getSession } from "./session";
@@ -83,7 +83,6 @@ export const getSessionStatus = () => call("/v1/auth/session", { schema: Session
 export const signOutApi = () => call("/v1/auth/sign-out", { method: "POST", schema: SignOutResponse });
 export const getAgent = (agentId: string) => call(`/v1/agents/${enc(agentId)}`, { schema: AgentView });
 export const setAgentStatus = (agentId: string, status: z.infer<typeof SetAgentStatus>["status"]) => post(`/v1/agents/${enc(agentId)}/status`, { status }, AgentStatusResponse);
-export const postWhatsAppWebhook = (body: z.infer<typeof WhatsAppWebhook>) => post("/v1/channels/whatsapp/webhook", body, WebhookResponse);
 export const listChats = (agent?: string) => call(`/v1/chats${agent ? `?agent=${enc(agent)}` : ""}`, { schema: ChatList });
 export const getChat = (id: string) => call(`/v1/chats/${enc(id)}`, { schema: ChatDetail });
 export const sendMessage = (id: string, body: z.infer<typeof SendMessage>) => post(`/v1/chats/${enc(id)}/messages`, body, SendMessageResponse);

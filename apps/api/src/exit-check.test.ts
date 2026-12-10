@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Session } from "@dairis/contracts";
 import { schema } from "@dairis/db";
-import { makeTestApp, PHONES, waPayload } from "./testing.js";
+import { makeTestApp, PHONES, TEST_SIMULATOR_KEY, waPayload } from "./testing.js";
+import { SIMULATOR_KEY_HEADER } from "./auth/simulatorKey.js";
 import type { App } from "./app.js";
 
 let app: App;
@@ -30,7 +31,8 @@ async function readStream(res: Response, done: (text: string) => boolean, ms = 5
   return text;
 }
 
-const json = (path: string, body: unknown) => fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+/** Chiew signed in, and the simulator's key for the webhook it plays. */
+const json = (path: string, body: unknown) => fetch(base + path, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${app.ctx.sessions.create("chiew", "simulator").token}`, [SIMULATOR_KEY_HEADER]: TEST_SIMULATOR_KEY }, body: JSON.stringify(body) });
 
 describe("SSE auth", () => {
   it("401s without a token and with a bad token", async () => {

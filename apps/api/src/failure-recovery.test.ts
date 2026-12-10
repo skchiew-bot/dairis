@@ -13,7 +13,7 @@ import type { AppEnv } from "./context.js";
 import { SYSTEM_PROMPTS } from "./ai/prompts.js";
 import { MODEL_CRITERIA, type AirisModel } from "./ai/types.js";
 import { AiService } from "./ai/service.js";
-import { bearerFor, freshDb, makeTestApp, PHONES, waPayload } from "./testing.js";
+import { bearerFor, freshDb, makeTestApp, PHONES, waPayload, ANONYMOUS } from "./testing.js";
 
 /** Failure and recovery: the model down, duplicate deliveries, a restart, the event stream dropping, unknown routes and errors, refused sends. */
 
@@ -277,7 +277,7 @@ describe("restart: a second app on the same database file", () => {
     // Sessions live in memory: Rina's token from the first run is gone, and the web app is told so.
     expect((await second.inject({ url: "/v1/settings/history", headers: rina })).statusCode).toBe(401);
     expect((await second.inject({ url: "/v1/auth/session", headers: rina })).json()).toEqual({ active: false });
-    expect((await second.inject(`/v1/events?token=${rina.authorization.slice(7)}`)).statusCode).toBe(401);
+    expect((await second.inject({ url: `/v1/events?token=${rina.authorization.slice(7)}`, headers: ANONYMOUS })).statusCode).toBe(401);
     const rinaAgain = await bearerFor(second, "rina");
     const after = await read(second, rinaAgain);
     expect(after.timing).toEqual(before.timing);

@@ -4,6 +4,7 @@ import { schema } from "@dairis/db";
 import type { Event } from "@dairis/contracts";
 import { HttpError, type AppContext } from "../context.js";
 import { tokenFromCookie } from "../auth/sessions.js";
+import { isSimulator } from "../auth/simulatorKey.js";
 import { worldOfChatId, worldOfSurvey } from "../live/world.js";
 import { worldOfEvaluation } from "../quality/evaluations.js";
 
@@ -34,8 +35,8 @@ export function worldOf(ctx: AppContext, e: Event): "telco" | "ewallet" | undefi
 /**
  * GET /v1/events — SSE stream of every contract event.
  * Auth: browsers' EventSource cannot send headers, so the session token from POST /v1/auth/demo
- * is accepted as ?token= or as the airis_session cookie it also sets. No valid token → 401.
- * A session serves its own world: Live sessions see e-wallet events only, everyone else telco events only. The simulator process asks for ?world=all.
+ * is accepted as ?token= or as the airis_session cookie it also sets. The chat simulator sends its key instead. Neither → 401.
+ * A session serves its own world: Live sessions see e-wallet events only, everyone else telco events only. Only the simulator may ask for ?world=all.
  * Optional ?agent=<id> keeps only that agent's events, plus global events and events for unassigned chats.
  */
 export async function eventRoutes(app: FastifyInstance, ctx: AppContext) {
@@ -47,10 +48,12 @@ export async function eventRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get<{ Querystring: { token?: string; agent?: string; world?: string } }>("/v1/events", (req, reply) => {
     const token = req.query.token ?? tokenFromCookie(req.headers.cookie);
     const session = ctx.sessions.get(token);
-    if (!session) throw new HttpError(401, "Sign in first (POST /v1/auth/demo) and pass ?token=");
+    // The chat simulator connects with its key (fetch can send the header); a browser with its session token.
+    const simulator = !session && isSimulator(ctx, req);
+    if (!session && !simulator) throw new HttpError(401, "Sign in first (POST /v1/auth/demo) and pass ?token=");
     const agent = req.query.agent;
-    // Only the simulator's own (telco, simulator-mode) session may ask for every world.
-    const world = req.query.world === "all" && session.mode === "simulator" ? undefined : session.world;
+    // Only the simulator may ask for every world; a session sees its own world.
+    const world = simulator ? (req.query.world === "all" ? undefined : "telco") : session!.world;
 
     reply.hijack();
     const raw = reply.raw;

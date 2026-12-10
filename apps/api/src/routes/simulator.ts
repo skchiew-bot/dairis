@@ -88,7 +88,7 @@ export async function simulatorRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post<{ Params: { id: string } }>("/v1/simulator/chats/:id/quiet", async (req) => {
     const { quiet } = parseInput(SimulatorQuiet, req.body);
     const session = sessionOf(ctx, req);
-    if (session?.mode === "production" || (!session && ctx.env.LIVE_PRODUCTION_ENABLED === "true")) throw new HttpError(403, "Customer Goes Quiet is a demo control. Use Simulator mode.");
+    if (session?.mode === "production") throw new HttpError(403, "Customer Goes Quiet is a demo control. Use Simulator mode.");
     const chat = chatInWorld(req, req.params.id);
     if (chat.section === "ended") throw new HttpError(409, "This chat has ended");
     const before = stateOf(chat).quiet;
@@ -101,7 +101,8 @@ export async function simulatorRoutes(app: FastifyInstance, ctx: AppContext) {
   /** Simulator mode only: a Live Production session (or a server with Live Production on and no session) is refused. */
   const simulatorOnly = (req: Parameters<typeof sessionOf>[1], what: string) => {
     const session = sessionOf(ctx, req);
-    if (session?.mode === "production" || (!session && ctx.env.LIVE_PRODUCTION_ENABLED === "true")) throw new HttpError(403, `${what} is a demo control. Use Simulator mode.`);
+    // Nobody reaches here: the access rule (auth/access.ts) answers 401 without the simulator's key or a session.
+    if (session?.mode === "production") throw new HttpError(403, `${what} is a demo control. Use Simulator mode.`);
   };
 
   /**

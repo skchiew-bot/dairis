@@ -1,3 +1,4 @@
+import { isSimulator } from "../auth/simulatorKey.js";
 import type { FastifyRequest } from "fastify";
 import { eq } from "drizzle-orm";
 import { schema } from "@dairis/db";
@@ -41,10 +42,10 @@ export function requireAllowedSession(ctx: AppContext, req: FastifyRequest) {
   return s;
 }
 
-/** Display name of the signed-in agent, lower case ("chiew"); "admin" when no one is signed in. */
+/** Display name of the signed-in agent, lower case ("chiew"); "simulator" for the chat simulator's key; "admin" otherwise (no /v1 route lets that through). */
 export function actorOf(ctx: AppContext, req: FastifyRequest): string {
   const s = requireAllowedSession(ctx, req);
-  if (!s) return "admin";
+  if (!s) return isSimulator(ctx, req) ? "simulator" : "admin";
   const agent = ctx.db.select().from(schema.agents).where(eq(schema.agents.id, s.agentId)).get();
   return (agent?.name ?? s.agentId).toLowerCase();
 }

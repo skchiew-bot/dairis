@@ -29,6 +29,11 @@ The Mock AI provider is the default and needs no network. To show model checks, 
 `.env` (`AI_PROVIDER=anthropic` or `openai` with its key). Keys stay in `.env` and the API
 process; they are never sent to the browser or written to logs.
 
+The chat simulator proves who it is with a private key, not a sign-in. Nothing needs setting up:
+on first start the API writes a random key to `data/simulator.key` (beside the database, readable
+by its owner only, kept out of git) and the simulator reads the same file. `SIMULATOR_KEY` in
+`.env` (at least 32 characters) overrides it. To change the key, delete the file and restart.
+
 ## 11.2 Hosted Deployment
 
 One container runs the web app, the API, the simulator and Mailpit. Steps, environment and the
@@ -79,6 +84,7 @@ Environment switches, read at start-up (restart the API):
 | `CHAT_REMINDERS=off` | Reminders and auto-close off by default |
 | `NEXT_STEP_CHECK=off` | No Next Step off by default |
 | `LIVE_PRODUCTION_ENABLED=false` | Live sign-in refused (403) |
+| `SIMULATOR_KEY` | The simulator's private key, instead of `data/simulator.key` (restart the API and the simulator) |
 
 ## 11.5 Code Rollback
 

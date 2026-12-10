@@ -1,3 +1,4 @@
+import { isSimulator } from "../auth/simulatorKey.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
@@ -50,7 +51,8 @@ export async function demoRoutes(app: FastifyInstance, ctx: AppContext) {
 
   /** GET /v1/demo/run: the running set and this run's chat ids and channels. The simulator reads it when it connects. */
   app.get("/v1/demo/run", async (req) => {
-    demoControl(req);
+    // The chat simulator reads the run with its key, to play the set that was started. A person is judged as that person.
+    if (sessionOf(ctx, req) || !isSimulator(ctx, req)) demoControl(req);
     return DemoRunState.parse(demoRunState(ctx));
   });
 

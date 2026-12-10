@@ -21,6 +21,8 @@ const setPause = async (sendPauseSec: number) => {
   const r = await fetch(`${API}/v1/settings/chat-timing`, { method: "PUT", headers: { "content-type": "application/json", ...(await teamLeadAuth(API)) }, body: JSON.stringify({ sendPauseSec }) });
   expect(r.status).toBe(200);
 };
+/** The pause as the API holds it, read as Rina K.: every route but sign-in needs a session or the simulator's key (docs/delivery/04-api-specification.md). */
+const pauseNow = async () => ((await (await fetch(`${API}/v1/settings/chat-timing`, { headers: await teamLeadAuth(API) })).json()) as { sendPauseSec: number }).sendPauseSec;
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(240_000);
@@ -50,12 +52,12 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => { await page?.context().close(); stack?.stop(); });
 
 test("With the pause off by SEND_PAUSE=off there is no Message Sent line; the spec then sets 30 s through the settings route", async () => {
-  const r = await fetch(`${API}/v1/settings/chat-timing`);
-  expect((await r.json()).sendPauseSec).toBe(0);
+  expect((await fetch(`${API}/v1/settings/chat-timing`)).status, "no session: nothing to read").toBe(401);
+  expect(await pauseNow()).toBe(0);
   const signedOut = await fetch(`${API}/v1/settings/chat-timing`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ sendPauseSec: 30 }) });
   expect(signedOut.status, "no session: refused").toBe(401);
   await setPause(30);
-  expect((await (await fetch(`${API}/v1/settings/chat-timing`)).json()).sendPauseSec).toBe(30);
+  expect(await pauseNow()).toBe(30);
   await select(page, MEI);
   await expect(thread(page).getByText("Yes, still here.")).toBeVisible({ timeout: T });
   await expect(line()).toHaveCount(0);
@@ -134,7 +136,7 @@ test("Settings: Pause Send After a Reply shows with its caption, read only for C
   await field.fill("45");
   await page.getByRole("button", { name: "Save Chat Timing" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible({ timeout: T });
-  expect((await (await fetch(`${API}/v1/settings/chat-timing`)).json()).sendPauseSec).toBe(45);
+  expect(await pauseNow()).toBe(45);
   await field.scrollIntoViewIfNeeded();
   await shot("03-settings");
   await switchUser(page, "Chiew");

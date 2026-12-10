@@ -7,12 +7,16 @@ import { buildApp, type App } from "./app.js";
 import type { AppEnv } from "./context.js";
 import { chaseDue, nextChase } from "./live/chase.js";
 import { tick } from "./chats/scheduler.js";
-import { freshDb, waPayload } from "./testing.js";
+import { freshDb, waPayload, TEST_SIMULATOR_KEY } from "./testing.js";
+import { SIMULATOR_KEY_HEADER } from "./auth/simulatorKey.js";
+/** A call with no Live token here comes from the Simulator demo laptop: Chiew's Simulator session and the simulator's key (webhooks, customer turns). */
+const simulatorSide = () => ({ [SIMULATOR_KEY_HEADER]: TEST_SIMULATOR_KEY, authorization: `Bearer ${app.ctx.sessions.create("chiew", "simulator").token}` });
 
 /** Live chasing (live-ewallet.yaml chase, live/chase.ts): a Live customer the agent leaves waiting writes again, more impatient each time. */
 
 const PASSWORD = "throwaway-test-password-2";
 const ENV: AppEnv = {
+  SIMULATOR_KEY: TEST_SIMULATOR_KEY,
   AI_PROVIDER: "mock",
   HEARTBEAT_MS: 15000,
   AIRIS_AUTO_DELAY_MS: 30000,
@@ -35,7 +39,7 @@ afterEach(async () => {
   await app?.close();
 });
 
-const post = (url: string, payload?: unknown) => app.inject({ method: "POST", url, payload: payload as object, headers: token ? { authorization: `Bearer ${token}` } : {} });
+const post = (url: string, payload?: unknown) => app.inject({ method: "POST", url, payload: payload as object, headers: token ? { authorization: `Bearer ${token}`, [SIMULATOR_KEY_HEADER]: TEST_SIMULATOR_KEY } : simulatorSide() });
 const get = (url: string) => app.inject({ method: "GET", url, headers: { authorization: `Bearer ${token}` } });
 const chase = () => app.ctx.scenarios.live.chase;
 const at = (iso: string, seconds: number) => new Date(Date.parse(iso) + seconds * 1000);

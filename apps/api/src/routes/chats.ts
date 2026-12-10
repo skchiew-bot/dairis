@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { DEMO_TODAY, schema } from "@dairis/db";
@@ -31,6 +31,9 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
    * Live mode: a session serves one world, and a chat or customer of the other world is 404 on every route. A request with no session
    * (the simulator, tests) is served the Simulator (telco) world, as sessionWorld says, so only a Live sign-in ever reaches a Live chat.
    */
+  /** Who did it: the signed-in person (every chat action needs one), recorded as the actor in place of the chat's assigned agent. */
+  const who = (req: FastifyRequest) => signedIn(ctx, req).id;
+
   app.addHook("preHandler", async (req) => {
     const params = (req.params ?? {}) as { id?: string };
     if (!params.id) return;
@@ -60,7 +63,7 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     const chat = mustChat(req.params.id);
     if (!chat.agentId) throw new HttpError(409, "This chat is still waiting for an agent");
     if (chat.section === "ended") throw new HttpError(409, "This chat has ended");
-    return SendMessageResponse.parse(await ctx.engine.send(chat.id, body, chat.agentId));
+    return SendMessageResponse.parse(await ctx.engine.send(chat.id, body, who(req)));
   });
 
   app.post<{ Params: { id: string } }>("/v1/chats/:id/messages/check", async (req) => {
@@ -68,13 +71,13 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     const chat = mustChat(req.params.id);
     if (!chat.agentId) throw new HttpError(409, "This chat is still waiting for an agent");
     if (chat.section === "ended") throw new HttpError(409, "This chat has ended");
-    return CheckDraftResponse.parse(await ctx.engine.checkDraft(chat.id, body.text, chat.agentId));
+    return CheckDraftResponse.parse(await ctx.engine.checkDraft(chat.id, body.text, who(req)));
   });
 
   /** Verified details for the current step's next step (simulated case data). Audited chat.next_step_details_retrieved; 404 when the step has none. */
   app.post<{ Params: { id: string } }>("/v1/chats/:id/next-step/details", async (req) => {
     const chat = mustChat(req.params.id);
-    return NextStepDetails.parse(await ctx.engine.nextStepDetails(chat.id, chat.agentId ?? "unassigned"));
+    return NextStepDetails.parse(await ctx.engine.nextStepDetails(chat.id, who(req)));
   });
 
   /** The chat's Audit Trail: Airis decisions read from audit_events, newest first. Read-only; writes no audit row. */
@@ -87,14 +90,14 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post<{ Params: { id: string } }>("/v1/chats/:id/articulator/articulate", async (req) => {
     const body = parseInput(ArticulateRequest, req.body);
     const chat = mustChat(req.params.id);
-    return ArticulateResponse.parse(await ctx.engine.articulate(chat.id, body, chat.agentId ?? "unassigned"));
+    return ArticulateResponse.parse(await ctx.engine.articulate(chat.id, body, who(req)));
   });
 
   /** Keep Mine: the agent kept the draft as written. Audited articulator.version_kept. */
   app.post<{ Params: { id: string } }>("/v1/chats/:id/articulator/keep", async (req) => {
     const { draftHash } = parseInput(ArticulatorKeep, req.body);
     const chat = mustChat(req.params.id);
-    return ArticulatorKeepResponse.parse(await ctx.engine.articulatorKeep(chat.id, draftHash, chat.agentId ?? "unassigned"));
+    return ArticulatorKeepResponse.parse(await ctx.engine.articulatorKeep(chat.id, draftHash, who(req)));
   });
 
   /** Waiting switch (docs/waiting-switch.md) with the four pending parties (docs/behavioral-intelligence.md 5.4). Audited chat.waiting_set. */
@@ -103,14 +106,14 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     // A note names who an internal or external wait is on; the agent and the customer need none.
     if (body.note && body.waitingOn !== "internal" && body.waitingOn !== "external") throw new HttpError(400, "A note is only for a wait on an internal team or an external party");
     const chat = mustChat(req.params.id);
-    return SetWaitingResponse.parse(await ctx.engine.setWaiting(chat.id, body.waitingOn, chat.agentId ?? "unassigned", body.note));
+    return SetWaitingResponse.parse(await ctx.engine.setWaiting(chat.id, body.waitingOn, who(req), body.note));
   });
 
   /** Proactive assistance (docs/behavioral-intelligence.md 5.8): the agent opened, used or dismissed Airis's offer. Audited airis.assist_feedback. */
   app.post<{ Params: { id: string } }>("/v1/chats/:id/assist/feedback", async (req) => {
     const body = parseInput(AssistFeedback, req.body);
     const chat = mustChat(req.params.id);
-    return AssistFeedbackResponse.parse(await ctx.engine.exclusive(chat.id, () => recordAssistFeedback(ctx, chat.id, body, chat.agentId ?? "unassigned")));
+    return AssistFeedbackResponse.parse(await ctx.engine.exclusive(chat.id, () => recordAssistFeedback(ctx, chat.id, body, who(req))));
   });
 
   /**
@@ -122,25 +125,25 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     const chat = mustChat(req.params.id);
     if (!chat.agentId) throw new HttpError(409, "This chat is still waiting for an agent");
     if (chat.section === "ended") throw new HttpError(409, "This chat has ended");
-    return AdviseDraftResponse.parse(await ctx.engine.advise(chat.id, body.text, chat.agentId ?? "unassigned"));
+    return AdviseDraftResponse.parse(await ctx.engine.advise(chat.id, body.text, who(req)));
   });
 
   /** Send Now: delivers the held reply at once. Audited chat.hold_sent. */
   app.post<{ Params: { id: string } }>("/v1/chats/:id/hold/send", async (req) => {
     const chat = mustChat(req.params.id);
-    return HoldSendResponse.parse(await ctx.engine.holdSend(chat.id, chat.agentId ?? "unassigned"));
+    return HoldSendResponse.parse(await ctx.engine.holdSend(chat.id, who(req)));
   });
 
   /** Edit: the held parts go back to the composer. Audited chat.hold_cancelled. */
   app.post<{ Params: { id: string } }>("/v1/chats/:id/hold/cancel", async (req) => {
     const chat = mustChat(req.params.id);
-    return HoldCancelResponse.parse(await ctx.engine.holdCancel(chat.id, chat.agentId ?? "unassigned"));
+    return HoldCancelResponse.parse(await ctx.engine.holdCancel(chat.id, who(req)));
   });
 
   app.post<{ Params: { id: string } }>("/v1/chats/:id/actions", async (req) => {
     const body = parseInput(ChatAction, req.body);
     const chat = mustChat(req.params.id);
-    const panel = await ctx.engine.action(chat.id, body.type, chat.agentId ?? "unassigned", body.auto ?? false, body.inquiry);
+    const panel = await ctx.engine.action(chat.id, body.type, who(req), body.auto ?? false, body.inquiry);
     return ChatActionResponse.parse({ chatId: chat.id, panel });
   });
 
@@ -156,14 +159,14 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post<{ Params: { id: string } }>("/v1/chats/:id/accounts/search", async (req) => {
     const body = parseInput(AccountSearch, req.body);
     const chat = mustChat(req.params.id);
-    return AccountSearchResponse.parse(await ctx.engine.searchAccounts(chat.id, body, chat.agentId ?? "unassigned"));
+    return AccountSearchResponse.parse(await ctx.engine.searchAccounts(chat.id, body, who(req)));
   });
 
   /** Adds the searched account as the next inquiry, makes it active and returns the chat. Audited chat.inquiry_added. */
   app.post<{ Params: { id: string } }>("/v1/chats/:id/inquiries", async (req) => {
     const body = parseInput(AddInquiry, req.body);
     const chat = mustChat(req.params.id);
-    await ctx.engine.addInquiry(chat.id, body, chat.agentId ?? "unassigned");
+    await ctx.engine.addInquiry(chat.id, body, who(req));
     return ChatDetail.parse(getChatDetail(ctx, chat.id));
   });
 
@@ -171,13 +174,13 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post<{ Params: { id: string } }>("/v1/chats/:id/inquiries/active", async (req) => {
     const { number } = parseInput(SelectInquiry, req.body);
     const chat = mustChat(req.params.id);
-    return AirisPanel.parse(await ctx.engine.selectInquiry(chat.id, number, chat.agentId ?? "unassigned"));
+    return AirisPanel.parse(await ctx.engine.selectInquiry(chat.id, number, who(req)));
   });
 
   app.post<{ Params: { id: string } }>("/v1/chats/:id/interventions", async (req) => {
     const body = parseInput(Intervention, req.body);
     const chat = mustChat(req.params.id);
-    const panel = await ctx.engine.intervene(chat.id, body.number, chat.agentId ?? "unassigned");
+    const panel = await ctx.engine.intervene(chat.id, body.number, who(req));
     return ChatActionResponse.parse({ chatId: chat.id, panel });
   });
 
@@ -186,13 +189,13 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     const chat = mustChat(req.params.id);
     if (!chat.agentId) throw new HttpError(409, "This chat is still waiting for an agent");
     if (chat.section === "ended") throw new HttpError(409, "This chat has ended");
-    return OpenCaseResponse.parse(await ctx.engine.openCase(chat.id, body.action, chat.agentId));
+    return OpenCaseResponse.parse(await ctx.engine.openCase(chat.id, body.action, who(req)));
   });
 
   app.post<{ Params: { id: string } }>("/v1/chats/:id/playbook/confirm", async (req) => {
     const body = parseInput(ConfirmPlaybookItem, req.body);
     const chat = mustChat(req.params.id);
-    const out = await ctx.engine.confirmPlaybookItem(chat.id, body, chat.agentId ?? "unassigned");
+    const out = await ctx.engine.confirmPlaybookItem(chat.id, body, who(req));
     return ConfirmPlaybookResponse.parse({ chatId: chat.id, ...out });
   });
 
@@ -224,7 +227,7 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post<{ Params: { id: string } }>("/v1/chats/:id/close", async (req) => {
     const body = parseInput(CloseChat, req.body);
     const chat = mustChat(req.params.id);
-    return CloseChatResponse.parse(await ctx.engine.close(chat.id, body.reason, chat.agentId ?? "unassigned"));
+    return CloseChatResponse.parse(await ctx.engine.close(chat.id, body.reason, who(req)));
   });
 
   app.get<{ Params: { id: string } }>("/v1/chats/:id/airis", async (req) => AirisPanel.parse(ctx.engine.panel(mustChat(req.params.id).id)));

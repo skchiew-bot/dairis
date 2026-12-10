@@ -4,7 +4,8 @@ import { CORRELATION_HEADER, LiveNextResponse, RevealResponse, Session } from "@
 import { schema } from "@dairis/db";
 import type { App } from "./app.js";
 import type { AppEnv } from "./context.js";
-import { bearerFor, freshDb, makeTestApp, PHONES, routesOf, waPayload, type RegisteredRoute } from "./testing.js";
+import { AS_SIMULATOR, bearerFor, freshDb, makeTestApp, PHONES, routesOf, TEST_SIMULATOR_KEY, waPayload, type RegisteredRoute } from "./testing.js";
+import { SIMULATOR_KEY_HEADER } from "./auth/simulatorKey.js";
 import { guardedSettingsRoutes } from "./auth/permissions.js";
 import { hashPassword } from "./auth/livePassword.js";
 import { writeAudit } from "./audit/index.js";
@@ -23,7 +24,7 @@ afterEach(async () => {
   for (const a of apps.splice(0)) await a.close();
 });
 async function boot(env: AppEnv = {}) {
-  const app = await makeTestApp({ AIRIS_AUTO_DELAY_MS: 0, ...env });
+  const app = await makeTestApp({ AIRIS_AUTO_DELAY_MS: 0, ...env }, { caller: "none" });
   apps.push(app);
   return app;
 }
@@ -40,109 +41,50 @@ let seq = 0;
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 /**
- * Routes that must be public, each checked in the code. Everything not here or in OPEN_WITHOUT_SESSION must answer 401 without a session.
- * GET /v1/events is not here: it has its own token rule (?token= or the airis_session cookie, because EventSource cannot send headers)
- * and answers 401 without one, so the sweep checks it like any other route.
+ * Routes that answer with no credentials at all, each checked in the code. Every other route answers 401 to a request that has
+ * neither a session nor the simulator's key (auth/access.ts): nothing is open by default any more.
+ * GET /v1/events is not here: it has its own token rule (?token= or the airis_session cookie, because EventSource cannot send headers,
+ * or the simulator's key) and answers 401 without one, so the sweep checks it like any other route.
  */
 const PUBLIC: Record<string, string> = {
   "OPTIONS *": "CORS preflight (@fastify/cors). A browser sends it with no credentials before any cross-origin call.",
   "GET /health": "Liveness probe for Docker and Dokploy. Answers { ok, service, version } and nothing else.",
-  "GET /v1/meta": "The sign-in page reads the data mode, the provider and whether Live is enabled before anyone signs in; the simulator reads it too. Holds no key (see the model key test).",
+  "GET /v1/meta": "The sign-in page reads the data mode, the provider and whether Live is enabled before anyone signs in. Holds no key (see the model key test).",
   "POST /v1/auth/demo": "Simulator sign-in. A Live (production) sign-in through it is refused with 403.",
   "POST /v1/auth/live": "Live sign-in: username and scrypt password, 403 unless LIVE_PRODUCTION_ENABLED is true, 429 after 5 failures.",
   "GET /v1/auth/session": "Says only whether the caller's own token is still active, so the web app can tell an expired session from a dropped connection.",
   "POST /v1/auth/sign-out": "Ends the caller's own session if there is one; without one it changes nothing.",
   "GET /v1/auth/demo-users": "Switch Demo User on the sign-in page: the fictional demo staff, their roles and permissions.",
-  "POST /v1/channels/whatsapp/webhook": "Channel gateway. The simulator plays the WhatsApp Cloud API, which posts customer messages with no agent session.",
-  "POST /v1/channels/live-chat/webhook": "Channel gateway. The Live Chat widget posts the customer's messages with no agent session.",
-  "POST /v1/channels/email/inbound": "Channel gateway. The mail gateway posts inbound email with no agent session.",
-  // The chat simulator process (apps/simulator) plays the customers. It posts these without a session (customer-turn, survey-reply,
-  // live/next, live/chase) or with its own Simulator session (the rest). simulatorOnly refuses a Live session, and a request with no
-  // session while Live Production is on.
-  "POST /v1/simulator/customer-turn": "Simulator: what the customer says next (free-text mode, and every Live chat). The model runs here so the key never reaches the simulator.",
-  "POST /v1/simulator/survey-reply": "Simulator: a Live customer's answer to Caira's survey email.",
-  "POST /v1/simulator/live/next": "Simulator: asks for the next Live customer. 204 while Live is off or the agent is not Available.",
-  "POST /v1/simulator/live/chase": "Simulator: a Live customer the agent left waiting writes again. 204 when none is due.",
-  "POST /v1/simulator/chats/:id/quiet": "Simulator demo control: Customer Goes Quiet. Refused to a Live session.",
-  "POST /v1/simulator/chats/:id/another-account": "Simulator demo control: Customer Asks About Another Account. Refused to a Live session.",
-  "GET /v1/simulator/chats/:id/inquiry-turn": "Simulator: what the customer does next for an added inquiry. Tokens only. Refused to a Live session.",
-  "GET /v1/simulator/chats/:id/articulator-turn": "Simulator: whether the customer is confused by the last agent message. Refused to a Live session.",
-  "POST /v1/simulator/chats/:id/inquiries/:number/authorise": "Simulator: the simulated account holder approves. Refused to a Live session.",
-  "POST /v1/simulator/email": "Simulator demo control: Customer Sends an Email. Refused to a Live session.",
+  "GET /v1/settings": "Display settings only (blinking alerts, the API activity bar, turn arrows): the web app loads them before anyone signs in. Changing them needs settings.manage.",
 };
 
 /**
- * NOT public by intent, but open today by design: these were built before sessions existed. The chat simulator reads chats without a
- * session (apps/simulator/src/simulator.ts: gate, reconcile, the scripted step), the unit tests call them without one, and settings are
- * readable by anyone (governance.test.ts, "still lets anyone read the settings"). A caller with no session is served the Simulator
- * (telco) world only, and acts as "admin" or as the chat's own agent. In Simulator mode anyone can sign in without a password, so a
- * session here would add who-did-what, not access control; the boundary that matters is the Live world, checked in "the two worlds".
- * Reported as a gap to close: the simulator and the tests would need to send a session first. The list is exact, so a new route that
- * answers without a session fails this test, and so does a route here that starts asking for one (take it off the list).
+ * For the chat simulator's key only: a signed-in person of any role gets 401 here too. The simulator plays the channel providers (which
+ * would sign their own webhooks), and the customer turns carry a fictional Live customer's full phone and name and can start model calls.
  */
-const OPEN_WITHOUT_SESSION: string[] = [
-  // Read by the chat simulator without a session.
+const SIMULATOR_ONLY: Record<string, string> = {
+  "POST /v1/channels/whatsapp/webhook": "Channel gateway: the simulator plays the WhatsApp Cloud API.",
+  "POST /v1/channels/live-chat/webhook": "Channel gateway: the simulator plays the Live Chat widget.",
+  "POST /v1/channels/email/inbound": "Channel gateway: the simulator plays the mail gateway.",
+  "POST /v1/simulator/customer-turn": "What the customer says next (free-text mode, and every Live chat): returns the customer's full phone and name to post the webhook.",
+  "POST /v1/simulator/survey-reply": "A Live customer's answer to Caira's survey email.",
+  "POST /v1/simulator/live/next": "The next Live customer, with the full phone and name to post the webhook.",
+  "POST /v1/simulator/live/chase": "A Live customer the agent left waiting writes again, with the full phone and name.",
+};
+
+/** The simulator's key or a signed-in session: reads the simulator needs, and the demo controls a presenter also uses. */
+const SIMULATOR_OR_SESSION = [
+  "GET /v1/events",
+  "GET /v1/demo/run",
   "GET /v1/chats",
   "GET /v1/chats/:id",
   "GET /v1/chats/:id/airis",
-  // Settings: anyone may read them; every change needs settings.manage.
-  "GET /v1/settings",
-  "GET /v1/settings/chat-timing",
-  "GET /v1/settings/reply-consolidation",
-  "GET /v1/settings/activity",
-  "GET /v1/settings/pacing",
-  "GET /v1/settings/validation",
-  "GET /v1/settings/whatsapp-rates",
-  // The Workbench and the agent's own status.
-  "GET /v1/agents/:id",
-  "POST /v1/agents/:id/status",
-  "GET /v1/customers/:id/journey",
-  "GET /v1/chats/:id/audit",
-  "GET /v1/chats/:id/playbooks/:playbookId",
-  "GET /v1/chats/:id/gold-cases/:goldCaseId",
-  "POST /v1/chats/:id/messages",
-  "POST /v1/chats/:id/messages/check",
-  "POST /v1/chats/:id/messages/advise",
-  "POST /v1/chats/:id/next-step/details",
-  "POST /v1/chats/:id/articulator/articulate",
-  "POST /v1/chats/:id/articulator/keep",
-  "POST /v1/chats/:id/waiting",
-  "POST /v1/chats/:id/assist/feedback",
-  "POST /v1/chats/:id/hold/send",
-  "POST /v1/chats/:id/hold/cancel",
-  "POST /v1/chats/:id/actions",
-  "POST /v1/chats/:id/accounts/search",
-  "POST /v1/chats/:id/inquiries",
-  "POST /v1/chats/:id/inquiries/active",
-  "POST /v1/chats/:id/interventions",
-  "POST /v1/chats/:id/case",
-  "POST /v1/chats/:id/playbook/confirm",
-  "POST /v1/chats/:id/close",
-  // Caira, Quality, metrics and WhatsApp Cost (Phases 5 to 7).
-  "GET /v1/surveys",
-  "POST /v1/surveys",
-  "GET /v1/surveys/:id",
-  "POST /v1/surveys/mailbox/read",
-  "GET /v1/evaluations",
-  "POST /v1/evaluations",
-  "GET /v1/evaluations/:id",
-  "POST /v1/evaluations/:id/recommendation/approve",
-  "GET /v1/reviews",
-  "POST /v1/reviews/:id",
-  "GET /v1/metrics/coverage",
-  "GET /v1/metrics/spend",
-  "GET /v1/metrics/routing",
-  "GET /v1/metrics/improvements",
-  "GET /v1/quality/articulator",
-  "GET /v1/whatsapp-cost/overview",
-  "GET /v1/whatsapp-cost/roi",
-  "GET /v1/whatsapp-cost/baseline",
-  "PUT /v1/whatsapp-cost/baseline",
-  "GET /v1/whatsapp-cost/reconciliation",
-  "GET /v1/whatsapp-cost/interventions",
-  "GET /v1/whatsapp-cost/llm-calls",
-  "GET /v1/whatsapp-cost/service-messages",
-  "GET /v1/whatsapp-cost/export/:file",
+  "POST /v1/simulator/chats/:id/quiet",
+  "POST /v1/simulator/chats/:id/another-account",
+  "GET /v1/simulator/chats/:id/inquiry-turn",
+  "GET /v1/simulator/chats/:id/articulator-turn",
+  "POST /v1/simulator/chats/:id/inquiries/:number/authorise",
+  "POST /v1/simulator/email",
 ];
 
 describe("route sweep: without a session", () => {
@@ -155,11 +97,11 @@ describe("route sweep: without a session", () => {
     expect(routes.map(key)).toEqual(expect.arrayContaining(["GET /health", "POST /v1/chats/:id/reveal", "PUT /v1/settings/chat-timing", "GET /v1/events"]));
     // The lists name real routes only, so a renamed route cannot hide here.
     const known = new Set(routes.map(key));
-    for (const k of [...Object.keys(PUBLIC), ...OPEN_WITHOUT_SESSION]) expect(known.has(k), k).toBe(true);
-    expect(OPEN_WITHOUT_SESSION.filter((k) => k in PUBLIC)).toEqual([]);
+    for (const k of [...Object.keys(PUBLIC), ...Object.keys(SIMULATOR_ONLY), ...SIMULATOR_OR_SESSION]) expect(known.has(k), k).toBe(true);
+    expect(SIMULATOR_OR_SESSION.filter((k) => k in PUBLIC || k in SIMULATOR_ONLY)).toEqual([]);
   });
 
-  it("answers 401 with { error } on every route except the public ones and the open ones listed above, and never an unhandled 500", async () => {
+  it("answers 401 with { error } on every route except the public ones, and never an unhandled 500", async () => {
     const app = await boot();
     const answered: Array<{ route: string; head: boolean; status: number; body: string }> = [];
     for (const r of sweepable(app)) {
@@ -170,10 +112,10 @@ describe("route sweep: without a session", () => {
     for (const a of answered) expect(a.status === 500 || (a.status > 500 && a.status !== 503), `${a.route} answered ${a.status}: ${a.body.slice(0, 120)}`).toBe(false);
     for (const a of answered.filter((x) => x.status === 503)) expect(JSON.parse(a.body), a.route).toEqual({ error: expect.stringMatching(/not reachable/) });
     const open = [...new Set(answered.filter((a) => a.status !== 401).map((a) => a.route))].sort();
-    expect(open).toEqual([...Object.keys(PUBLIC), ...OPEN_WITHOUT_SESSION].sort());
+    expect(open).toEqual(Object.keys(PUBLIC).sort());
     // A HEAD answer has no body by definition; its GET twin carries the { error }.
     for (const a of answered.filter((x) => x.status === 401 && !x.head)) expect(JSON.parse(a.body), a.route).toEqual({ error: expect.any(String) });
-    expect(answered.filter((x) => x.status === 401 && !x.head).length).toBeGreaterThan(40);
+    expect(answered.filter((x) => x.status === 401 && !x.head).length).toBeGreaterThan(100);
   });
 
   it("answers 401 on the event stream without a token, and with an unknown or ended one", async () => {
@@ -185,6 +127,69 @@ describe("route sweep: without a session", () => {
     await app.inject({ method: "POST", url: "/v1/auth/sign-out", headers: { authorization } });
     expect((await app.inject(`/v1/events?token=${token}`)).statusCode).toBe(401);
     expect((await app.inject({ url: "/v1/settings/history", headers: { authorization } })).statusCode).toBe(401);
+  });
+});
+
+describe("the simulator's private key", () => {
+  it("opens the simulator-only routes, and a signed-in person of any role gets 401 there", async () => {
+    const app = await boot();
+    for (const k of Object.keys(SIMULATOR_ONLY)) {
+      const [method, url] = k.split(" ");
+      for (const person of ["chiew", "aisyah", "rina"]) {
+        const res = await app.inject({ method: method as "POST", url, payload: {}, headers: await bearerFor(app, person) });
+        expect([k, person, res.statusCode, res.json()]).toEqual([k, person, 401, { error: "Only the chat simulator may call this route" }]);
+      }
+      const res = await app.inject({ method: method as "POST", url, payload: {}, headers: AS_SIMULATOR });
+      expect(res.statusCode, k).not.toBe(401);
+    }
+  });
+
+  it("a wrong, empty or near-miss key is refused like no key at all", async () => {
+    const app = await boot();
+    for (const wrong of ["wrong", " ", TEST_SIMULATOR_KEY.slice(0, -1), `${TEST_SIMULATOR_KEY}x`, TEST_SIMULATOR_KEY.toUpperCase()]) {
+      const res = await app.inject({ method: "POST", url: "/v1/simulator/live/next", headers: { [SIMULATOR_KEY_HEADER]: wrong } });
+      expect(res.statusCode, JSON.stringify(wrong)).toBe(401);
+    }
+  });
+
+  it("with the key alone, only the public routes, the simulator's routes and its reads answer; every route for a person is 401", async () => {
+    const app = await boot();
+    const open = new Set<string>();
+    for (const r of sweepable(app)) {
+      if (r.url === "/v1/events" || r.url === "/v1/demo/run" || r.method === "OPTIONS") continue; // the stream never ends; a reset is not a read
+      const res = await app.inject({ method: r.method as "GET", url: placeholder(r.url), headers: AS_SIMULATOR, ...(r.method === "POST" || r.method === "PUT" ? { payload: {} } : {}) });
+      expect(res.statusCode, key(r)).not.toBe(500);
+      if (res.statusCode !== 401) open.add(key(r));
+    }
+    const allowed = new Set([...Object.keys(PUBLIC), ...Object.keys(SIMULATOR_ONLY), ...SIMULATOR_OR_SESSION]);
+    expect([...open].filter((k) => !allowed.has(k)).sort()).toEqual([]);
+    expect(open.size).toBeGreaterThan(15);
+    // GET /v1/demo/run with the key reads the run (the simulator plays the set); POST /v1/demo/run still needs a presenter.
+    expect((await app.inject({ url: "/v1/demo/run", headers: AS_SIMULATOR })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: "/v1/demo/run", payload: { setId: "A" }, headers: AS_SIMULATOR })).statusCode).toBe(401);
+  });
+
+  it("a person is judged as that person even when the key rides along: no permission is borrowed from it", async () => {
+    const app = await boot();
+    const aisyah = await bearerFor(app, "aisyah");
+    expect((await app.inject({ url: "/v1/demo/run", headers: { ...aisyah, [SIMULATOR_KEY_HEADER]: TEST_SIMULATOR_KEY } })).statusCode).toBe(403);
+  });
+
+  it("is the actor of what it does, and a chat action is audited as the signed-in person, not the chat's agent", async () => {
+    const app = await boot();
+    const chiew = await bearerFor(app, "chiew");
+    const rina = await bearerFor(app, "rina");
+    await app.inject({ method: "POST", url: "/v1/agents/chiew/status", payload: { status: "available" }, headers: chiew });
+    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", headers: AS_SIMULATOR, payload: waPayload(PHONES.nadia, "I’m going to Tokyo next week, will my data work?", `act-${++seq}`) });
+    await app.ctx.engine.settled();
+    expect(app.ctx.db.select().from(schema.chats).where(eq(schema.chats.id, NADIA)).get()!.agentId).toBe("chiew");
+    // Rina (Team Lead) acts in Chiew's chat: the audit row names Rina.
+    expect((await app.inject({ method: "POST", url: `/v1/chats/${NADIA}/waiting`, payload: { waitingOn: "customer" }, headers: rina })).statusCode).toBe(200);
+    const waiting = app.ctx.db.select().from(schema.auditEvents).all().filter((a) => a.target === NADIA && a.action.startsWith("chat.waiting"));
+    expect(waiting.map((a) => a.actor)).toEqual(["rina"]);
+    // The simulator's demo control is audited as the simulator, never as a member of staff.
+    expect((await app.inject({ method: "POST", url: `/v1/simulator/chats/${NADIA}/quiet`, payload: { quiet: true }, headers: AS_SIMULATOR })).statusCode).toBe(200);
+    expect(app.ctx.db.select().from(schema.auditEvents).all().filter((a) => a.action === "simulator.customer_quiet").map((a) => a.actor)).toEqual(["simulator"]);
   });
 });
 
@@ -250,9 +255,9 @@ describe("masked fields", () => {
     const chiew = await bearerFor(app, "chiew");
     const hook = `test-webhook-${++seq}-0000`;
     await app.inject({ method: "POST", url: "/v1/agents/chiew/status", payload: { status: "available" }, headers: chiew });
-    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", payload: waPayload(PHONES.nadia, "I’m going to Tokyo next week, will my data work?", `sec-${++seq}`), headers: { [CORRELATION_HEADER]: hook } });
+    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", payload: waPayload(PHONES.nadia, "I’m going to Tokyo next week, will my data work?", `sec-${++seq}`), headers: { ...AS_SIMULATOR, [CORRELATION_HEADER]: hook } });
     await app.ctx.engine.settled();
-    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", payload: waPayload(PHONES.nadia, "Yes, I’m here.", `sec-${++seq}`) });
+    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", headers: AS_SIMULATOR, payload: waPayload(PHONES.nadia, "Yes, I’m here.", `sec-${++seq}`) });
     await app.ctx.engine.settled();
     const chat = app.ctx.db.select().from(schema.chats).where(eq(schema.chats.id, NADIA)).get()!;
     const customer = app.ctx.db.select().from(schema.customers).where(eq(schema.customers.id, chat.customerId)).get()!;
@@ -260,7 +265,7 @@ describe("masked fields", () => {
       await app.inject({ method: "POST", url: `/v1/chats/${NADIA}/actions`, payload: { type: "verify_identity" }, headers: chiew });
       await app.ctx.engine.settled();
       for (const t of ["[answer: date of birth]", "[answer: NRIC last 4]", "[answer: postcode]"]) {
-        await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", payload: waPayload(PHONES.nadia, t, `sec-${++seq}`) });
+        await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", headers: AS_SIMULATOR, payload: waPayload(PHONES.nadia, t, `sec-${++seq}`) });
         await app.ctx.engine.settled();
       }
     };
@@ -345,18 +350,18 @@ describe("masked fields", () => {
 // Model keys
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-describe("model keys never leave the API process", () => {
+describe("model keys and the simulator's key never leave the API process", () => {
   const ANTHROPIC = "sk-ant-test-SECRET123";
   const OPENAI = "sk-test-SECRET456";
-  const leaks = (text: string) => [ANTHROPIC, OPENAI, "SECRET123", "SECRET456"].filter((s) => text.includes(s));
+  const leaks = (text: string) => [ANTHROPIC, OPENAI, "SECRET123", "SECRET456", TEST_SIMULATOR_KEY].filter((s) => text.includes(s));
 
-  it("appear in no response body or header of any route, signed in as Rina or not, nor in audit_events or ai_usage", async () => {
+  it("appear in no response body or header of any route, as Rina, as the simulator or as nobody, nor in audit_events or ai_usage", async () => {
     const app = await boot({ AI_PROVIDER: "mock", ANTHROPIC_API_KEY: ANTHROPIC, OPENAI_API_KEY: OPENAI, ANTHROPIC_MODEL: "claude-test", OPENAI_MODEL: "gpt-test" });
     const rina = await bearerFor(app, "rina");
     // Real data behind the ids, so the GETs answer with content: Nadia's chat, AI calls, an audit trail.
     await app.inject({ method: "POST", url: "/v1/agents/chiew/status", payload: { status: "available" }, headers: rina });
     const hook = `test-keys-${++seq}-0000`;
-    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", payload: waPayload(PHONES.nadia, "I’m going to Tokyo next week, will my data work?", `key-${++seq}`), headers: { [CORRELATION_HEADER]: hook } });
+    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", payload: waPayload(PHONES.nadia, "I’m going to Tokyo next week, will my data work?", `key-${++seq}`), headers: { ...AS_SIMULATOR, [CORRELATION_HEADER]: hook } });
     await app.ctx.engine.settled();
     await app.inject({ method: "POST", url: `/v1/chats/${NADIA}/messages`, payload: { text: "Asia Roam is RM 38 for 7 days." }, headers: rina });
     await app.ctx.engine.settled();
@@ -390,7 +395,7 @@ describe("model keys never leave the API process", () => {
       // The event stream never ends; it is read below over a real connection.
       if (r.url === "/v1/events") continue;
       const url = fill(r.url);
-      for (const headers of [rina, {}]) {
+      for (const headers of [rina, {}, AS_SIMULATOR]) {
         const res = await app.inject({ url, headers });
         if (headers === rina && res.statusCode === 200) gets++;
         seen.push(`${url} ${res.statusCode} ${JSON.stringify(res.headers)} ${res.body}`);
@@ -402,7 +407,7 @@ describe("model keys never leave the API process", () => {
     for (const r of sweepable(app).filter((x) => x.method === "POST" || x.method === "PUT")) {
       if (r.url === "/v1/demo/run") continue; // a reset would wipe the rows this test reads below
       // Sign Out is tried without a session only: with Rina's it would end the session the event stream uses below.
-      for (const headers of r.url === "/v1/auth/sign-out" ? [{}] : [rina, {}]) {
+      for (const headers of r.url === "/v1/auth/sign-out" ? [{}] : [rina, {}, AS_SIMULATOR]) {
         const res = await app.inject({ method: r.method as "POST", url: fill(r.url), payload: {}, headers });
         seen.push(`${r.url} ${res.statusCode} ${JSON.stringify(res.headers)} ${res.body}`);
       }
@@ -429,7 +434,7 @@ describe("model keys never leave the API process", () => {
         // aborted
       }
     })();
-    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", payload: waPayload(PHONES.nadia, "Thanks!", `key-${++seq}`) });
+    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", headers: AS_SIMULATOR, payload: waPayload(PHONES.nadia, "Thanks!", `key-${++seq}`) });
     await app.ctx.engine.settled();
     await new Promise((r) => setTimeout(r, 100));
     ctl.abort();
@@ -547,7 +552,7 @@ describe("hostile input", () => {
     const app = await boot();
     const rina = await bearerFor(app, "rina");
     await app.inject({ method: "POST", url: "/v1/agents/chiew/status", payload: { status: "available" }, headers: rina });
-    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", payload: waPayload(PHONES.nadia, "Hello", `h-${++seq}`) });
+    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", headers: AS_SIMULATOR, payload: waPayload(PHONES.nadia, "Hello", `h-${++seq}`) });
     await app.ctx.engine.settled();
     const count = (t: string) => (app.ctx.sqlite!.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n;
     const before = { chats: count("chats"), customers: count("customers"), messages: count("messages") };
@@ -599,7 +604,7 @@ describe("hostile input", () => {
     const app = await boot();
     const rina = await bearerFor(app, "rina");
     const big = JSON.stringify({ entry: [], pad: "x".repeat(1_100_000) });
-    for (const [url, headers] of [["/v1/channels/whatsapp/webhook", {}], [`/v1/chats/${NADIA}/messages`, rina], ["/v1/settings/chat-timing", rina]] as const) {
+    for (const [url, headers] of [["/v1/channels/whatsapp/webhook", AS_SIMULATOR], [`/v1/chats/${NADIA}/messages`, rina], ["/v1/settings/chat-timing", rina]] as const) {
       const method = url.startsWith("/v1/settings") ? "PUT" : "POST";
       const json = { ...headers, "content-type": "application/json" };
       const huge = await app.inject({ method, url, payload: big, headers: json });
@@ -638,11 +643,11 @@ describe("the two worlds", () => {
     const live = { authorization: `Bearer ${Session.parse((await app.inject({ method: "POST", url: "/v1/auth/live", payload: { username: USER, password: PASSWORD } })).json()).token}` };
     const sim = await bearerFor(app, "chiew");
     await app.inject({ method: "POST", url: "/v1/agents/chiew/status", payload: { status: "available" }, headers: sim });
-    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", payload: waPayload(PHONES.nadia, "I’m going to Tokyo next week, will my data work?", `w-${++seq}`) });
+    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", headers: AS_SIMULATOR, payload: waPayload(PHONES.nadia, "I’m going to Tokyo next week, will my data work?", `w-${++seq}`) });
     await app.ctx.engine.settled();
     await app.inject({ method: "POST", url: "/v1/agents/chiew/status", payload: { status: "available" }, headers: live });
     const arrival = LiveNextResponse.parse(await app.ctx.live.next());
-    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", payload: waPayload(arrival.from, arrival.opener, `w-${++seq}`) });
+    await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", headers: AS_SIMULATOR, payload: waPayload(arrival.from, arrival.opener, `w-${++seq}`) });
     await app.ctx.engine.settled();
     const liveChat = app.ctx.db.select().from(schema.chats).where(eq(schema.chats.id, arrival.chatId)).get()!;
     const telcoChat = app.ctx.db.select().from(schema.chats).where(eq(schema.chats.id, NADIA)).get()!;
@@ -675,16 +680,17 @@ describe("the two worlds", () => {
     expect(JSON.stringify(app.ctx.db.select().from(schema.chats).all().map((c) => ({ ...c })))).toBe(before);
   }, 60_000);
 
-  it("a request with no session is served the Simulator world: a Live chat or customer is 404 (or 401 or 403) on every route", async () => {
+  it("the simulator's key alone is served the Simulator world: a Live chat or customer is 404 (or 401 or 403) on every route", async () => {
     const { app, liveChat } = await twoWorlds();
     const wrong: string[] = [];
     for (const r of chatRoutes(app)) {
       const url = urlFor(r, liveChat);
-      const res = await app.inject({ method: r.method as "GET", url, ...(r.method === "GET" ? {} : { payload: BODY[r.url] ?? {} }) });
+      const res = await app.inject({ method: r.method as "GET", url, headers: AS_SIMULATOR, ...(r.method === "GET" ? {} : { payload: BODY[r.url] ?? {} }) });
       if (![401, 403, 404].includes(res.statusCode) || leaksChat(res.body, liveChat)) wrong.push(`${r.method} ${url} → ${res.statusCode} ${res.body.slice(0, 140)}`);
     }
     expect(wrong).toEqual([]);
-    const list = (await app.inject("/v1/chats")).json() as { chats: Array<{ id: string }> };
+    const list = (await app.inject({ url: "/v1/chats", headers: AS_SIMULATOR })).json() as { chats: Array<{ id: string }> };
+    expect(list.chats.length).toBeGreaterThan(0);
     expect(list.chats.map((c) => c.id)).not.toContain(liveChat.id);
   }, 60_000);
 

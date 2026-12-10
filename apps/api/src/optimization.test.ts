@@ -7,7 +7,7 @@ import { CHANNEL_ROUTES } from "../../simulator/src/simulator.js";
 import { patchState } from "./airis/state.js";
 import { preservedItems } from "./replies/optimize.js";
 import { signIn } from "./gold.helpers.js";
-import { makeTestApp, PHONES, waPayload } from "./testing.js";
+import { makeTestApp, PHONES, waPayload, ANONYMOUS } from "./testing.js";
 import { bearerFor } from "./testing.js";
 import { HttpError, type AppEnv } from "./context.js";
 import type { App } from "./app.js";
@@ -42,7 +42,7 @@ const rows = (id = ID) => app.ctx.db.select().from(schema.replyInterventions).wh
 const audits = (action: string) => app.ctx.db.select().from(schema.auditEvents).all().filter((a) => a.action === action).map((a) => JSON.parse(a.payload ?? "{}"));
 const agentTexts = (id = ID) => app.ctx.db.select().from(schema.messages).where(and(eq(schema.messages.chatId, id), eq(schema.messages.sender, "agent"))).all().map((m) => m.text);
 const rina = async () => (await signIn(app, "rina")).token;
-const putRates = async (payload: unknown, token?: string) => app.inject({ method: "PUT", url: "/v1/settings/whatsapp-rates", payload: payload as object, headers: token ? { authorization: `Bearer ${token}` } : {} });
+const putRates = async (payload: unknown, token?: string) => app.inject({ method: "PUT", url: "/v1/settings/whatsapp-rates", payload: payload as object, headers: token ? { authorization: `Bearer ${token}` } : ANONYMOUS });
 
 describe("advice before transmission", () => {
   it("greeting only: nothing is sent; the recommendation adds the suggested reply, kept with the original in reply_interventions", async () => {

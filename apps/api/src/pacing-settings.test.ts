@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PACING_DEFAULTS } from "@dairis/contracts";
-import { bearerFor, makeTestApp } from "./testing.js";
+import { bearerFor, makeTestApp, ANONYMOUS } from "./testing.js";
 
 describe("pacing settings (docs/behavioral-intelligence.md 5.3 to 5.5)", () => {
   it("returns the defaults, saves a change, audits each changed key once and validates the body", async () => {
@@ -26,7 +26,7 @@ describe("pacing settings (docs/behavioral-intelligence.md 5.3 to 5.5)", () => {
 
   it("refuses a change without a session (401) and without settings.manage (403), and changes nothing", async () => {
     const app = await makeTestApp();
-    expect((await app.inject({ method: "PUT", url: "/v1/settings/pacing", payload: { burstGuard: "off" } })).statusCode).toBe(401);
+    expect((await app.inject({ method: "PUT", url: "/v1/settings/pacing", payload: { burstGuard: "off" }, headers: ANONYMOUS })).statusCode).toBe(401);
     const chiew = await bearerFor(app, "chiew");
     const denied = await app.inject({ method: "PUT", url: "/v1/settings/pacing", headers: chiew, payload: { burstGuard: "off" } });
     expect(denied.statusCode).toBe(403);

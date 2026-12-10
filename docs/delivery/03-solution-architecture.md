@@ -64,7 +64,9 @@ validation verdicts, advice, savings, effort and struggle all come from API resp
 ## 3.3 Request Paths
 
 **Customer message (all three channels).** The simulator posts a WhatsApp webhook, a Live Chat
-webhook or an inbound email. All three go through one receive path
+webhook or an inbound email, with its private key in `x-simulator-key` (where the real WhatsApp
+Cloud API or mail gateway would sign its webhook). No person's session can post one. All three go
+through one receive path
 (`apps/api/src/chats/receive.ts`): store the message, update the burst (Live Chat and WhatsApp),
 end a waiting state that the message answers, let Airis read the message (mood, inquiries,
 Next Step), publish `chat.message_received`, and write the audit row.

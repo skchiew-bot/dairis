@@ -3,7 +3,7 @@ import { AccountSearchResponse, AirisPanel, ChatDetail, RevealResponse } from "@
 import { schema } from "@dairis/db";
 import { detectType, mentionsIn, normalise } from "./chats/accountSearch.js";
 import { createSimulator } from "../../simulator/src/simulator.js";
-import { bearerFor, makeTestApp, PHONES, waPayload } from "./testing.js";
+import { bearerFor, makeTestApp, PHONES, waPayload, ANONYMOUS, TEST_SIMULATOR_KEY } from "./testing.js";
 import { useWorkbenchApp } from "./workbench.helpers.js";
 
 const MEI = "C-1002";
@@ -434,11 +434,11 @@ describe("the presenter control and Live Production", () => {
       await app.inject({ method: "POST", url: "/v1/agents/chiew/status", payload: { status: "available" } });
       await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", payload: waPayload(PHONES.meiLing, "Hello", "lp-1") });
       await app.ctx.engine.settled();
-      const token = (await app.inject({ method: "POST", url: "/v1/auth/demo", payload: { mode: "production" } })).json().token as string;
+      const token = app.ctx.sessions.create("chiew", "production", "ewallet").token;
       const routes: Array<[string, string]> = [["POST", "/v1/simulator/chats/C-1002/another-account"], ["GET", "/v1/simulator/chats/C-1002/inquiry-turn"], ["POST", "/v1/simulator/chats/C-1002/inquiries/2/authorise"]];
       for (const [method, url] of routes) {
-        expect((await app.inject({ method: method as "GET", url })).statusCode).toBe(403);
-        expect((await app.inject({ method: method as "GET", url, headers: { authorization: `Bearer ${token}` } })).statusCode).toBe(403);
+        expect((await app.inject({ method: method as "GET", url, headers: ANONYMOUS })).statusCode).toBe(401);
+        expect((await app.inject({ method: method as "GET", url, headers: { ...ANONYMOUS, authorization: `Bearer ${token}` } })).statusCode).toBe(403);
       }
       const actions = app.ctx.db.select().from(schema.auditEvents).all().map((a) => a.action);
       expect(actions).not.toContain("simulator.another_account");
@@ -454,7 +454,7 @@ describe("the simulator process and an added inquiry", () => {
     await nadiaChat(); // the agent is online before the simulator starts, so it plays no scripted arrivals
     await h.app.listen({ port: 0, host: "127.0.0.1" });
     const base = `http://127.0.0.1:${(h.app.server.address() as { port: number }).port}`;
-    const sim = createSimulator({ apiUrl: base, timings: { arrivalMs: 100000, replyMinMs: 30, replyMaxMs: 30, gapMs: 5, reconnectMs: 50 } });
+    const sim = createSimulator({ apiUrl: base, key: () => TEST_SIMULATOR_KEY, timings: { arrivalMs: 100000, replyMinMs: 30, replyMaxMs: 30, gapMs: 5, reconnectMs: 50 } });
     await sim.start();
     const until = async (check: () => boolean, label: string) => {
       const end = Date.now() + 8000;

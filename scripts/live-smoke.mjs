@@ -104,8 +104,11 @@ async function main() {
   const dbFile = join(tmp, "smoke.db");
   const user = "smoke-owner";
   const password = randomBytes(12).toString("hex");
+  // This script plays the chat simulator (webhooks, Live arrivals, customer turns), so it holds the simulator's key for this run.
+  const simulatorKey = randomBytes(32).toString("hex");
   const env = {
     ...process.env,
+    SIMULATOR_KEY: simulatorKey,
     API_PORT: String(PORTS.api),
     SIM_PORT: String(PORTS.sim),
     DATABASE_PATH: dbFile,
@@ -155,7 +158,7 @@ async function main() {
     const db = new Database(dbFile, { readonly: true });
 
     const call = async (method, path, body, token) => {
-      const res = await fetch(`${API}${path}`, { method, headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(90_000) });
+      const res = await fetch(`${API}${path}`, { method, headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : { "x-simulator-key": simulatorKey }) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(90_000) });
       const text = await res.text();
       let json = null;
       try { json = text ? JSON.parse(text) : null; } catch { /* not json */ }

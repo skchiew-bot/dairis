@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { AssistGoldCase, ConfirmPlaybookResponse, KnowledgeArticle, PlaybookDraftResponse, PlaybookRun, Session } from "@dairis/contracts";
 import { schema } from "@dairis/db";
-import { makeTestApp } from "./testing.js";
+import { makeTestApp, ANONYMOUS } from "./testing.js";
 import type { App } from "./app.js";
 import { PHONES } from "./workbench.helpers.js";
 import { pbBody, signIn, useGoldApp } from "./gold.helpers.js";
@@ -216,7 +216,7 @@ describe("Agent Assist: Agent Brief and opened playbook", () => {
     const k = KnowledgeArticle.parse((await chiew.get("/v1/knowledge/KB-3101")).json());
     expect(k).toMatchObject({ id: "KB-3101", title: "Japan Roaming: Prices and Charging" });
     expect((await chiew.get("/v1/knowledge/KB-0000")).statusCode).toBe(404);
-    expect((await g.app.inject({ method: "GET", url: "/v1/knowledge/KB-3101" })).statusCode).toBe(401);
+    expect((await g.app.inject({ method: "GET", url: "/v1/knowledge/KB-3101", headers: ANONYMOUS })).statusCode).toBe(401);
     const bad = pbBody({ verify: [{ id: "v1", text: "Identity verified", signal: { kind: "identity_verified" }, articleId: "KB-9999" }] });
     const r = await aisyah.post("/v1/playbooks", bad);
     expect([r.statusCode, r.json().error]).toEqual([400, "Unknown knowledge article KB-9999"]);

@@ -7,7 +7,7 @@ import { createSimulator, customerPost } from "../../simulator/src/simulator.js"
 import { writeAudit } from "./audit/index.js";
 import { readDemoRun } from "./demo/run.js";
 import { nextEvaluationId } from "./quality/evaluations.js";
-import { freshDb, makeTestApp } from "./testing.js";
+import { freshDb, makeTestApp, ANONYMOUS, TEST_SIMULATOR_KEY } from "./testing.js";
 import type { App } from "./app.js";
 import type { AppEnv } from "./context.js";
 
@@ -99,7 +99,7 @@ describe("Demo Control Center routes: who may call them", () => {
 
   it("answers 401 on every route without a session, and writes no demo audit row", async () => {
     for (const r of ROUTES) {
-      const res = await app.inject({ method: r.method, url: r.url, payload: r.payload as object | undefined });
+      const res = await app.inject({ method: r.method, url: r.url, payload: r.payload as object | undefined, headers: ANONYMOUS });
       expect(res.statusCode, `${r.method} ${r.url}`).toBe(401);
     }
     expect(app.ctx.db.select().from(schema.auditEvents).all().filter((a) => a.action.startsWith("demo."))).toEqual([]);
@@ -460,7 +460,7 @@ describe("Demo Control Center: the simulator plays the set", () => {
     await app.listen({ port: 0, host: "127.0.0.1" });
     base = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
     token = await signIn(app);
-    sim = createSimulator({ apiUrl: base, log: () => undefined, timings: { arrivalMs: 40, replyMinMs: 60000, replyMaxMs: 60000, gapMs: 5, reconnectMs: 50 } });
+    sim = createSimulator({ apiUrl: base, key: () => TEST_SIMULATOR_KEY, log: () => undefined, timings: { arrivalMs: 40, replyMinMs: 60000, replyMaxMs: 60000, gapMs: 5, reconnectMs: 50 } });
     await sim.start();
   });
   afterEach(async () => {

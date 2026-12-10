@@ -3,9 +3,10 @@ import { eq } from "drizzle-orm";
 import { AirisPanel, ChatActionResponse, CloseChatResponse, EvaluationDetail, MailboxReadResponse, ReviewQueue, ReviewResponse, SendMessageResponse, SpendMetrics, SurveyInsightsView, SurveyItem } from "@dairis/contracts";
 import { schema } from "@dairis/db";
 import { customerEmail, sendMail } from "@dairis/mail";
+import { SIMULATOR_KEY_HEADER } from "./auth/simulatorKey.js";
 import { createSimulator } from "../../simulator/src/simulator.js";
 import { startFakeMailpit, type FakeMailpit } from "../../../tests/support/fake-mailpit.js";
-import { makeTestApp } from "./testing.js";
+import { makeTestApp, TEST_SIMULATOR_KEY } from "./testing.js";
 import type { App } from "./app.js";
 
 /**
@@ -25,6 +26,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
   sim = createSimulator({
     apiUrl: base,
+    key: () => TEST_SIMULATOR_KEY,
     timings: { arrivalMs: 120, replyMinMs: 10, replyMaxMs: 25, gapMs: 5, reconnectMs: 50, surveyReplyMs: 200 },
     mail: { smtpHost: "127.0.0.1", smtpPort: mailpit.smtpPort, mailpitApi: mailpit.apiUrl, surveyFrom: FROM },
   });
@@ -36,7 +38,8 @@ afterAll(async () => {
   await mailpit.stop();
 });
 
-const call = (path: string, init?: RequestInit) => fetch(base + path, { ...init, headers: { "content-type": "application/json" } });
+/** The presenter (Chiew, signed in) and the simulator share the demo laptop: each call carries Chiew's session and the simulator's key. */
+const call = (path: string, init?: RequestInit) => fetch(base + path, { ...init, headers: { "content-type": "application/json", authorization: `Bearer ${app.ctx.sessions.create("chiew", "simulator").token}`, [SIMULATOR_KEY_HEADER]: TEST_SIMULATOR_KEY } });
 const postJson = (path: string, body: unknown) => call(path, { method: "POST", body: JSON.stringify(body) });
 const getJson = async (path: string) => (await call(path)).json();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

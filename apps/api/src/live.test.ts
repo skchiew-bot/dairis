@@ -14,7 +14,10 @@ import { loadScenarios } from "@dairis/scenarios";
 import { articlesForChat } from "./live/enrich.js";
 import { livePersonaScenarios } from "./live/world.js";
 import { BUDGET_NOTICE, startOfDayKl } from "./live/arrivals.js";
-import { freshDb, PHONES, waPayload } from "./testing.js";
+import { freshDb, PHONES, waPayload, TEST_SIMULATOR_KEY } from "./testing.js";
+import { SIMULATOR_KEY_HEADER } from "./auth/simulatorKey.js";
+/** A call with no Live token here comes from the Simulator demo laptop: Chiew's Simulator session and the simulator's key (webhooks, customer turns). */
+const simulatorSide = () => ({ [SIMULATOR_KEY_HEADER]: TEST_SIMULATOR_KEY, authorization: `Bearer ${app.ctx.sessions.create("chiew", "simulator").token}` });
 
 /** Live mode (docs/live-ewallet.md): sign-in, worlds, arrivals, providers and prompts. Throwaway password, fictional customers, no network. */
 
@@ -23,6 +26,7 @@ const PASSWORD = "throwaway-test-password-1";
 const HASH = hashPassword(PASSWORD);
 
 const BASE_ENV: AppEnv = {
+  SIMULATOR_KEY: TEST_SIMULATOR_KEY,
   AI_PROVIDER: "mock",
   HEARTBEAT_MS: 15000,
   AIRIS_AUTO_DELAY_MS: 30000,
@@ -53,8 +57,8 @@ async function boot(env: AppEnv = {}, liveModels?: Models): Promise<App> {
   return app;
 }
 
-const post = (url: string, payload: unknown, token?: string) => app.inject({ method: "POST", url, payload: payload as object, headers: token ? { authorization: `Bearer ${token}` } : {} });
-const get = (url: string, token?: string) => app.inject({ method: "GET", url, headers: token ? { authorization: `Bearer ${token}` } : {} });
+const post = (url: string, payload: unknown, token?: string) => app.inject({ method: "POST", url, payload: payload as object, headers: token ? { authorization: `Bearer ${token}` } : simulatorSide() });
+const get = (url: string, token?: string) => app.inject({ method: "GET", url, headers: token ? { authorization: `Bearer ${token}` } : simulatorSide() });
 const auditRows = (action: string) => app.ctx.db.select().from(schema.auditEvents).where(eq(schema.auditEvents.action, action)).all();
 
 async function liveToken(): Promise<string> {
@@ -164,7 +168,7 @@ describe("session status and Sign Out", () => {
     await boot();
     const live = await liveToken();
     expect((await get("/v1/auth/session", live)).json()).toEqual({ active: true });
-    expect((await get("/v1/auth/session")).json()).toEqual({ active: false });
+    expect((await app.inject({ url: "/v1/auth/session" })).json()).toEqual({ active: false });
     expect((await get("/v1/auth/session", "token-from-before-a-restart")).json()).toEqual({ active: false });
 
     const out = await post("/v1/auth/sign-out", undefined, live);
@@ -173,7 +177,7 @@ describe("session status and Sign Out", () => {
     expect(out.headers["set-cookie"]).toContain("Max-Age=0");
     expect(auditRows("auth.signed_out").map((r) => JSON.parse(r.payload ?? "{}"))).toEqual([{ mode: "production", world: "ewallet" }]);
     expect((await get("/v1/auth/session", live)).json()).toEqual({ active: false });
-    expect((await get(`/v1/events?token=${live}`)).statusCode).toBe(401);
+    expect((await app.inject({ url: `/v1/events?token=${live}` })).statusCode).toBe(401);
 
     // An unknown token signs out quietly: 200, no audit row.
     expect((await post("/v1/auth/sign-out", undefined, "token-from-before-a-restart")).statusCode).toBe(200);
@@ -257,9 +261,9 @@ describe("worlds", () => {
     app.ctx.db.insert(schema.customers).values({ id: "cus-live-9999", nameMasked: "A•••• B.", nameFull: "Aina B.", nricMasked: "900101-18-••••", nricFull: "900101-18-0001", phoneMasked: "+60 12-••• 0001", phoneFull: "+60 12-000 0001", account: "Sutera Pay Wallet · Basic", address: null, accountNo: null, email: "a@example.com", passportMasked: null, passportFull: null }).run();
     app.ctx.db.insert(schema.chats).values({ id: "L-9999", customerId: "cus-live-9999", agentId: null, scenarioId: "inquiry_limit", world: "ewallet", section: "warm", step: 0, verified: false, emotion: null, closeReason: null, caseAction: null, createdAt: new Date().toISOString() }).run();
 
-    const collect = async (token: string, extra = "") => {
+    const collect = async (token: string, extra = "", headers: Record<string, string> = {}) => {
       const ctl = new AbortController();
-      const res = await fetch(`http://127.0.0.1:${port}/v1/events?token=${token}${extra}`, { signal: ctl.signal });
+      const res = await fetch(`http://127.0.0.1:${port}/v1/events?token=${token}${extra}`, { signal: ctl.signal, headers });
       const reader = res.body!.getReader();
       let text = "";
       const done = (async () => {
@@ -277,13 +281,15 @@ describe("worlds", () => {
     };
     const a = await collect(live);
     const b = await collect(sim);
-    const c = await collect(sim, "&world=all");
+    // Every world is for the chat simulator's key only; a person's Simulator session asking for it still sees telco only.
+    const c = await collect("", "&world=all", { [SIMULATOR_KEY_HEADER]: TEST_SIMULATOR_KEY });
+    const d = await collect(sim, "&world=all");
     await new Promise((r) => setTimeout(r, 100));
     app.ctx.bus.publish({ type: "message.received", chatId: telcoId, from: "customer", text: "telco line" });
     app.ctx.bus.publish({ type: "message.received", chatId: "L-9999", from: "customer", text: "ewallet line" });
     app.ctx.bus.publish({ type: "agent.status_changed", agentId: "chiew", status: "available", at: new Date().toISOString(), world: "ewallet" });
     await new Promise((r) => setTimeout(r, 150));
-    const [liveText, simText, allText] = [await a.stop(), await b.stop(), await c.stop()];
+    const [liveText, simText, allText, personAllText] = [await a.stop(), await b.stop(), await c.stop(), await d.stop()];
     expect(liveText).toContain("ewallet line");
     expect(liveText).not.toContain("telco line");
     expect(liveText).toContain('"world":"ewallet"');
@@ -292,6 +298,8 @@ describe("worlds", () => {
     expect(simText).not.toContain('"world":"ewallet"');
     expect(allText).toContain("telco line");
     expect(allText).toContain("ewallet line");
+    expect(personAllText).toContain("telco line");
+    expect(personAllText).not.toContain("ewallet line");
   });
 });
 

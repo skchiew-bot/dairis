@@ -12,6 +12,10 @@ export type Db = BetterSQLite3Database<typeof schema>;
 
 export interface AppEnv {
   LIVE_PRODUCTION_ENABLED?: string;
+  /** The simulator's private key (auth/simulatorKey.ts). Unset: the key file beside the database, created once. */
+  SIMULATOR_KEY?: string;
+  /** Where that key file is kept, when not beside the database. */
+  SIMULATOR_KEY_FILE?: string;
   /** Live sign-in (docs/live-ewallet.md section 1). The hash is scrypt$<saltHex>$<hashHex>; no plain password is stored anywhere. */
   LIVE_USERNAME?: string;
   LIVE_PASSWORD_HASH?: string;
@@ -79,6 +83,8 @@ export interface AppContext {
   bus: EventBus;
   env: AppEnv;
   sessions: Sessions;
+  /** The simulator's private key. Never logged, returned or audited. */
+  simulatorKey: string;
   scenarios: ReturnType<typeof loadScenarios>;
   ai: AiService;
   engine: Engine;

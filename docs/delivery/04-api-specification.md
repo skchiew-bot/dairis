@@ -10,7 +10,8 @@ The Airis API (`apps/api`, Fastify, port 4000) is the only thing the web app tal
 | --- | --- |
 | Base URL | `http://localhost:4000` (local demo). Every business route is under `/v1`. `/health` is the only unversioned route. |
 | Sign-in | `POST /v1/auth/demo` (Simulator, a fictional demo person) or `POST /v1/auth/live` (Live, returns 403 while `LIVE_PRODUCTION_ENABLED=false`). Both return a `Session` with a token. |
-| Auth | `Authorization: Bearer <token>`. The event stream also accepts `?token=` because `EventSource` cannot set headers. No token gives 401 `Sign in first`. |
+| Auth | `Authorization: Bearer <token>`. The event stream also accepts `?token=` because `EventSource` cannot set headers. Every `/v1` route needs a session except seven public ones (`GET /v1/meta`, `GET /v1/settings`, and the five sign-in routes under `/v1/auth`); without one it answers 401 `Sign in first`. The list is `ROUTE_ACCESS` in `apps/api/src/auth/access.ts`, checked by one hook before any route runs. |
+| Simulator key | The chat simulator is not a person, so it sends a private key in the `x-simulator-key` header instead of a session. Seven routes take only the key (the three channel webhooks and `POST /v1/simulator/customer-turn`, `survey-reply`, `live/next`, `live/chase`); a person's session gets 401 `Only the chat simulator may call this route`. Eleven routes take either (the event stream, chat reads, the demo run's state and the simulator's demo controls). The key is compared in constant time and never appears in a response, log or audit row. With no `SIMULATOR_KEY` in `.env`, the API creates `data/simulator.key` (mode 600) beside the database on first start and the simulator reads the same file, so nothing needs setting up. The web app never has it. |
 | Permissions | `requirePermission(ctx, req, permission)` in `apps/api/src/auth/permissions.ts`. Five permissions: `settings.manage`, `monitoring.view_team`, `demo.control`, `gold_case.submit`, `gold_case.review`. A refusal is 403 with a plain message (for example `Only a Team Lead can change settings`) and writes `access.denied`. |
 | Settings safety net | `guardSettingsRoutes` requires `settings.manage` for every PUT, POST, PATCH and DELETE under `/v1/settings`, including routes added later. |
 | Errors | `{ "error": "<plain sentence>" }` (`ApiError`). 400 for a body that fails its contract, 401 no session, 403 not allowed, 404 not found, 409 state conflict (for example Send during the pause, or a chat that has ended), 429 after 5 failed Live sign-ins in 10 minutes. |
@@ -18,7 +19,7 @@ The Airis API (`apps/api`, Fastify, port 4000) is the only thing the web app tal
 | Audit | Every route that changes data or reveals a field writes `audit_events` (append-only, enforced by triggers). Settings changes write `settings.updated` with `area`, `before` and `after`. |
 | Masked fields | Leave the API only through `POST /v1/chats/:id/reveal`: one field at a time, shown for 3 seconds, 403 before identity verification (audited `chat.reveal_denied`), audited `chat.field_revealed`. |
 | Worlds | `telco` (Simulator, Kirana) and `ewallet` (Live, Sutera Pay). A session sees only its own world's chats and events. |
-| Events | `GET /v1/events` is a Server-Sent Events stream of the `Event` union (`packages/contracts/src/index.ts`), filtered to the session's agent and world. See `08-database-and-event-schema.md`. |
+| Events | `GET /v1/events` is a Server-Sent Events stream of the `Event` union (`packages/contracts/src/index.ts`), filtered to the session's agent and world. With the simulator's key and no session it serves the Simulator world, or both worlds with `?world=all`; nobody else can ask for both. See `08-database-and-event-schema.md`. |
 | Model keys | Read from `.env` by the API process only. No route returns them; `GET /v1/meta` says only whether a key is present. |
 
 ## 2. Capability to Route Map
@@ -62,127 +63,128 @@ The contracts are the specification; these are the ones a reviewer usually asks 
 ## 4. Route Table (Generated)
 
 Run `node scripts/api-routes.mjs` to regenerate. The Permission column lists permission names a handler names itself; routes that check
-through a shared helper (the Demo Control Center's `demoControl`, `guardSettingsRoutes`) are covered by section 1.
+through a shared helper (the Demo Control Center's `demoControl`, `guardSettingsRoutes`) are covered by section 1. The Access column is
+`ROUTE_ACCESS` in `apps/api/src/auth/access.ts`: Session (a signed-in person), Simulator key, either, or Public.
 
 
-| Method | Path | Contracts | Permission | Audit Actions | File |
-| --- | --- | --- | --- | --- | --- |
-| POST | `/v1/activity/signals` | PostActivitySignals, PostActivitySignalsResponse | - | - | activity.ts |
-| GET | `/v1/settings/activity` | ActivitySettings | - | - | activity.ts |
-| PUT | `/v1/settings/activity` | ActivitySettingsUpdate, ActivitySettings | `settings.manage` | - | activity.ts |
-| GET | `/v1/agents/:id` | AgentView | - | - | agents.ts |
-| POST | `/v1/agents/:id/status` | SetAgentStatus, AgentStatusResponse | - | `agent.status_changed`, `chat.assigned` | agents.ts |
-| POST | `/v1/auth/demo` | DemoSignIn, Session | - | `auth.demo_denied`, `auth.demo_signed_in` | auth.ts |
-| POST | `/v1/auth/live` | LiveSignIn, Session | - | `auth.live_denied`, `auth.live_signed_in` | auth.ts |
-| GET | `/v1/auth/session` | SessionStatus | - | - | auth.ts |
-| POST | `/v1/auth/sign-out` | SignOutResponse | - | `auth.signed_out` | auth.ts |
-| GET | `/v1/auth/demo-users` | DemoUsers | - | - | auth.ts |
-| GET | `/v1/chats` | ChatList | - | - | chats.ts |
-| GET | `/v1/chats/:id` | ChatDetail | - | - | chats.ts |
-| POST | `/v1/chats/:id/messages` | SendMessage, SendMessageResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/messages/check` | CheckDraft, CheckDraftResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/next-step/details` | NextStepDetails | - | - | chats.ts |
-| GET | `/v1/chats/:id/audit` | ChatAuditTrail | - | - | chats.ts |
-| POST | `/v1/chats/:id/articulator/articulate` | ArticulateRequest, ArticulateResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/articulator/keep` | ArticulatorKeep, ArticulatorKeepResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/waiting` | SetWaiting, SetWaitingResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/assist/feedback` | AssistFeedback, AssistFeedbackResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/messages/advise` | CheckDraft, AdviseDraftResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/hold/send` | HoldSendResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/hold/cancel` | HoldCancelResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/actions` | ChatAction, ChatActionResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/reveal` | RevealFieldBody, RevealResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/accounts/search` | AccountSearch, AccountSearchResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/inquiries` | AddInquiry, ChatDetail | - | - | chats.ts |
-| POST | `/v1/chats/:id/inquiries/active` | SelectInquiry, AirisPanel | - | - | chats.ts |
-| POST | `/v1/chats/:id/interventions` | Intervention, ChatActionResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/case` | OpenCase, OpenCaseResponse | - | - | chats.ts |
-| POST | `/v1/chats/:id/playbook/confirm` | ConfirmPlaybookItem, ConfirmPlaybookResponse | - | - | chats.ts |
-| GET | `/v1/chats/:id/playbooks/:playbookId` | PlaybookRun | - | - | chats.ts |
-| GET | `/v1/chats/:id/gold-cases/:goldCaseId` | AssistGoldCase | - | - | chats.ts |
-| GET | `/v1/knowledge/:id` | KnowledgeArticle | - | - | chats.ts |
-| POST | `/v1/chats/:id/close` | CloseChat, CloseChatResponse | - | - | chats.ts |
-| GET | `/v1/chats/:id/airis` | AirisPanel | - | - | chats.ts |
-| GET | `/v1/customers/:id/journey` | Journey, Date | - | - | chats.ts |
-| GET | `/v1/demo/scenario-sets` | DemoScenarioSets | - | - | demo.ts |
-| GET | `/v1/demo/run` | DemoRunState | - | - | demo.ts |
-| POST | `/v1/demo/run` | DemoRun, DemoRunState | - | - | demo.ts |
-| POST | `/v1/demo/customer-message` | DemoCustomerMessage, DemoCustomerMessageResponse | - | `demo.customer_message` | demo.ts |
-| GET | `/v1/demo/events` | DemoEvents | - | - | demo.ts |
-| GET | `/v1/demo/chats/:id` | DemoChatView | - | - | demo.ts |
-| POST | `/v1/evaluations` | StartEvaluation, StartEvaluationResponse | - | - | evaluations.ts |
-| GET | `/v1/evaluations` | EvaluationListQuery, EvaluationList | - | - | evaluations.ts |
-| GET | `/v1/evaluations/:id` | EvaluationDetail | - | - | evaluations.ts |
-| POST | `/v1/evaluations/:id/recommendation/approve` | ApproveRecommendation, ApprovalConflict, ApproveRecommendationResponse | - | - | evaluations.ts |
-| GET | `/v1/events` | - | - | - | events.ts |
-| GET | `/v1/gold-cases/taxonomy` | GoldTaxonomy | - | - | goldCases.ts |
-| GET | `/v1/gold-cases/sources` | GoldSourceQuery, GoldSourceList | - | - | goldCases.ts |
-| GET | `/v1/gold-cases/prefill` | GoldPrefillQuery, GoldPrefill | - | - | goldCases.ts |
-| GET | `/v1/gold-cases/queue` | GoldQueue | - | - | goldCases.ts |
-| GET | `/v1/gold-cases` | GoldCaseListQuery | - | - | goldCases.ts |
-| GET | `/v1/gold-cases/:id` | GoldCaseDetail | - | - | goldCases.ts |
-| POST | `/v1/gold-cases` | GoldCaseSubmission, GoldWriteResponse | - | - | goldCases.ts |
-| POST | `/v1/gold-cases/:id/revisions` | GoldCaseRevision, GoldWriteResponse, GoldCaseContent | - | - | goldCases.ts |
-| POST | `/v1/gold-cases/:id/decision` | ReviewDecision, GoldWriteResponse | - | - | goldCases.ts |
-| POST | `/v1/gold-cases/:id/withdraw` | Withdraw, GoldWriteResponse | - | - | goldCases.ts |
-| GET | `/health` | Health | - | - | health.ts |
-| GET | `/v1/meta` | Meta | - | - | health.ts |
-| POST | `/v1/simulator/live/next` | LiveNextResponse | - | - | live.ts |
-| POST | `/v1/simulator/live/chase` | - | - | - | live.ts |
-| GET | `/v1/metrics/coverage` | CoverageMetrics, MetricsQuery | - | - | metrics.ts |
-| GET | `/v1/metrics/spend` | SpendMetrics, SpendQuery | - | - | metrics.ts |
-| GET | `/v1/metrics/routing` | RoutingMetrics, MetricsQuery | - | - | metrics.ts |
-| GET | `/v1/metrics/improvements` | ImprovementsMetrics, MetricsQuery | - | - | metrics.ts |
-| GET | `/v1/quality/articulator` | ArticulatorQuality | - | - | metrics.ts |
-| GET | `/v1/monitoring/overview` | MonitoringOverview | - | - | monitoring.ts |
-| GET | `/v1/monitoring/chats/:id` | InteractionEffortDetail | - | - | monitoring.ts |
-| GET | `/v1/monitoring/report.csv` | - | - | `monitoring.report_downloaded` | monitoring.ts |
-| GET | `/v1/observability/api` | - | - | - | observability.ts |
-| GET | `/v1/observability/trace/:correlationId` | CorrelationId | - | - | observability.ts |
-| GET | `/v1/settings/pacing` | PacingSettings | - | - | pacing.ts |
-| PUT | `/v1/settings/pacing` | PacingSettingsUpdate, PacingSettings | `settings.manage` | - | pacing.ts |
-| GET | `/v1/playbooks` | PlaybookListQuery | - | - | playbooks.ts |
-| GET | `/v1/playbooks/:id` | PlaybookDetail | - | - | playbooks.ts |
-| POST | `/v1/playbooks/draft` | PlaybookDraftRequest, PlaybookDraftResponse | - | - | playbooks.ts |
-| POST | `/v1/playbooks` | PlaybookSubmission, GoldWriteResponse | - | - | playbooks.ts |
-| POST | `/v1/playbooks/:id/revisions` | PlaybookSubmission, GoldWriteResponse | - | - | playbooks.ts |
-| POST | `/v1/playbooks/:id/decision` | ReviewDecision, GoldWriteResponse | - | - | playbooks.ts |
-| POST | `/v1/playbooks/:id/withdraw` | Withdraw, GoldWriteResponse | - | - | playbooks.ts |
-| POST | `/v1/playbooks/:id/stp` | StpFlag, GoldWriteResponse | - | - | playbooks.ts |
-| GET | `/v1/reviews` | ReviewListQuery, ReviewQueue | - | - | reviews.ts |
-| POST | `/v1/reviews/:id` | ReviewSubmission, ReviewResponse | - | - | reviews.ts |
-| GET | `/v1/settings` | - | - | - | settings.ts |
-| PUT | `/v1/settings` | DisplaySettingsUpdate | `settings.manage` | - | settings.ts |
-| GET | `/v1/settings/chat-timing` | ChatTimingSettings | - | - | settings.ts |
-| PUT | `/v1/settings/chat-timing` | ChatTimingSettingsUpdate, ChatTimingSettings | `settings.manage` | - | settings.ts |
-| GET | `/v1/settings/reply-consolidation` | ReplyConsolidationSettings | - | - | settings.ts |
-| PUT | `/v1/settings/reply-consolidation` | ReplyConsolidationSettingsUpdate, ReplyConsolidationSettings | `settings.manage` | - | settings.ts |
-| GET | `/v1/settings/history` | - | - | - | settings.ts |
-| POST | `/v1/simulator/customer-turn` | CustomerTurnRequest, CustomerTurnResponse | - | `simulator.customer_turn` | simulator.ts |
-| POST | `/v1/simulator/survey-reply` | SurveyReplyRequest | - | - | simulator.ts |
-| POST | `/v1/simulator/chats/:id/quiet` | SimulatorQuiet, SimulatorQuietResponse | - | `simulator.customer_quiet`, `airis.updated` | simulator.ts |
-| POST | `/v1/simulator/chats/:id/another-account` | SimulatorAnotherAccountResponse | - | `simulator.another_account` | simulator.ts |
-| GET | `/v1/simulator/chats/:id/inquiry-turn` | SimulatorInquiryTurn | - | - | simulator.ts |
-| GET | `/v1/simulator/chats/:id/articulator-turn` | SimulatorArticulatorTurn | - | - | simulator.ts |
-| POST | `/v1/simulator/chats/:id/inquiries/:number/authorise` | SimulatorAuthoriseResponse | - | - | simulator.ts |
-| POST | `/v1/simulator/email` | SimulatorEmailResponse | - | `simulator.email_requested` | simulator.ts |
-| POST | `/v1/surveys` | SendSurvey, SendSurveyResponse | - | - | surveys.ts |
-| GET | `/v1/surveys` | SurveyListQuery | - | - | surveys.ts |
-| GET | `/v1/surveys/:id` | SurveyDetailResponse | - | - | surveys.ts |
-| POST | `/v1/surveys/mailbox/read` | ReadMailbox, MailboxReadResponse | - | - | surveys.ts |
-| GET | `/v1/settings/validation` | ValidationGovernance | - | - | validationSettings.ts |
-| PUT | `/v1/settings/validation` | ValidationGovernance | `settings.manage` | `settings.updated` | validationSettings.ts |
-| GET | `/v1/settings/whatsapp-rates` | WhatsAppRateSettings | - | - | validationSettings.ts |
-| PUT | `/v1/settings/whatsapp-rates` | WhatsAppRateSettings | `settings.manage` | `settings.updated` | validationSettings.ts |
-| POST | `/v1/channels/whatsapp/webhook` | WhatsAppWebhook | - | - | webhook.ts |
-| POST | `/v1/channels/live-chat/webhook` | LiveChatWebhook | - | - | webhook.ts |
-| POST | `/v1/channels/email/inbound` | EmailInbound | - | - | webhook.ts |
-| GET | `/v1/whatsapp-cost/overview` | WaOverview | - | - | whatsappCost.ts |
-| GET | `/v1/whatsapp-cost/roi` | WaRoi | - | - | whatsappCost.ts |
-| GET | `/v1/whatsapp-cost/baseline` | WaBaseline | - | - | whatsappCost.ts |
-| PUT | `/v1/whatsapp-cost/baseline` | - | - | - | whatsappCost.ts |
-| GET | `/v1/whatsapp-cost/reconciliation` | WaReconciliation | - | - | whatsappCost.ts |
-| GET | `/v1/whatsapp-cost/interventions` | WaInterventionQuery, WaInterventionList | - | - | whatsappCost.ts |
-| GET | `/v1/whatsapp-cost/llm-calls` | WaLlmCallQuery, WaLlmCallList | - | - | whatsappCost.ts |
-| GET | `/v1/whatsapp-cost/service-messages` | WaServiceMessageQuery, WaServiceMessageList | - | - | whatsappCost.ts |
-| GET | `/v1/whatsapp-cost/export/:file` | WaExportKind | - | - | whatsappCost.ts |
+| Method | Path | Access | Contracts | Permission | Audit Actions | File |
+| --- | --- | --- | --- | --- | --- | --- |
+| POST | `/v1/activity/signals` | Session | PostActivitySignals, PostActivitySignalsResponse | - | - | activity.ts |
+| GET | `/v1/settings/activity` | Session | ActivitySettings | - | - | activity.ts |
+| PUT | `/v1/settings/activity` | Session | ActivitySettingsUpdate, ActivitySettings | `settings.manage` | - | activity.ts |
+| GET | `/v1/agents/:id` | Session | AgentView | - | - | agents.ts |
+| POST | `/v1/agents/:id/status` | Session | SetAgentStatus, AgentStatusResponse | - | `agent.status_changed`, `chat.assigned` | agents.ts |
+| POST | `/v1/auth/demo` | Public | DemoSignIn, Session | - | `auth.demo_denied`, `auth.demo_signed_in` | auth.ts |
+| POST | `/v1/auth/live` | Public | LiveSignIn, Session | - | `auth.live_denied`, `auth.live_signed_in` | auth.ts |
+| GET | `/v1/auth/session` | Public | SessionStatus | - | - | auth.ts |
+| POST | `/v1/auth/sign-out` | Public | SignOutResponse | - | `auth.signed_out` | auth.ts |
+| GET | `/v1/auth/demo-users` | Public | DemoUsers | - | - | auth.ts |
+| GET | `/v1/chats` | Session or simulator key | ChatList | - | - | chats.ts |
+| GET | `/v1/chats/:id` | Session or simulator key | ChatDetail | - | - | chats.ts |
+| POST | `/v1/chats/:id/messages` | Session | SendMessage, SendMessageResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/messages/check` | Session | CheckDraft, CheckDraftResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/next-step/details` | Session | NextStepDetails | - | - | chats.ts |
+| GET | `/v1/chats/:id/audit` | Session | ChatAuditTrail | - | - | chats.ts |
+| POST | `/v1/chats/:id/articulator/articulate` | Session | ArticulateRequest, ArticulateResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/articulator/keep` | Session | ArticulatorKeep, ArticulatorKeepResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/waiting` | Session | SetWaiting, SetWaitingResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/assist/feedback` | Session | AssistFeedback, AssistFeedbackResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/messages/advise` | Session | CheckDraft, AdviseDraftResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/hold/send` | Session | HoldSendResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/hold/cancel` | Session | HoldCancelResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/actions` | Session | ChatAction, ChatActionResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/reveal` | Session | RevealFieldBody, RevealResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/accounts/search` | Session | AccountSearch, AccountSearchResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/inquiries` | Session | AddInquiry, ChatDetail | - | - | chats.ts |
+| POST | `/v1/chats/:id/inquiries/active` | Session | SelectInquiry, AirisPanel | - | - | chats.ts |
+| POST | `/v1/chats/:id/interventions` | Session | Intervention, ChatActionResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/case` | Session | OpenCase, OpenCaseResponse | - | - | chats.ts |
+| POST | `/v1/chats/:id/playbook/confirm` | Session | ConfirmPlaybookItem, ConfirmPlaybookResponse | - | - | chats.ts |
+| GET | `/v1/chats/:id/playbooks/:playbookId` | Session | PlaybookRun | - | - | chats.ts |
+| GET | `/v1/chats/:id/gold-cases/:goldCaseId` | Session | AssistGoldCase | - | - | chats.ts |
+| GET | `/v1/knowledge/:id` | Session | KnowledgeArticle | - | - | chats.ts |
+| POST | `/v1/chats/:id/close` | Session | CloseChat, CloseChatResponse | - | - | chats.ts |
+| GET | `/v1/chats/:id/airis` | Session or simulator key | AirisPanel | - | - | chats.ts |
+| GET | `/v1/customers/:id/journey` | Session | Journey, Date | - | - | chats.ts |
+| GET | `/v1/demo/scenario-sets` | Session | DemoScenarioSets | - | - | demo.ts |
+| GET | `/v1/demo/run` | Session or simulator key | DemoRunState | - | - | demo.ts |
+| POST | `/v1/demo/run` | Session | DemoRun, DemoRunState | - | - | demo.ts |
+| POST | `/v1/demo/customer-message` | Session | DemoCustomerMessage, DemoCustomerMessageResponse | - | `demo.customer_message` | demo.ts |
+| GET | `/v1/demo/events` | Session | DemoEvents | - | - | demo.ts |
+| GET | `/v1/demo/chats/:id` | Session | DemoChatView | - | - | demo.ts |
+| POST | `/v1/evaluations` | Session | StartEvaluation, StartEvaluationResponse | - | - | evaluations.ts |
+| GET | `/v1/evaluations` | Session | EvaluationListQuery, EvaluationList | - | - | evaluations.ts |
+| GET | `/v1/evaluations/:id` | Session | EvaluationDetail | - | - | evaluations.ts |
+| POST | `/v1/evaluations/:id/recommendation/approve` | Session | ApproveRecommendation, ApprovalConflict, ApproveRecommendationResponse | - | - | evaluations.ts |
+| GET | `/v1/events` | Session or simulator key | - | - | - | events.ts |
+| GET | `/v1/gold-cases/taxonomy` | Session | GoldTaxonomy | - | - | goldCases.ts |
+| GET | `/v1/gold-cases/sources` | Session | GoldSourceQuery, GoldSourceList | - | - | goldCases.ts |
+| GET | `/v1/gold-cases/prefill` | Session | GoldPrefillQuery, GoldPrefill | - | - | goldCases.ts |
+| GET | `/v1/gold-cases/queue` | Session | GoldQueue | - | - | goldCases.ts |
+| GET | `/v1/gold-cases` | Session | GoldCaseListQuery | - | - | goldCases.ts |
+| GET | `/v1/gold-cases/:id` | Session | GoldCaseDetail | - | - | goldCases.ts |
+| POST | `/v1/gold-cases` | Session | GoldCaseSubmission, GoldWriteResponse | - | - | goldCases.ts |
+| POST | `/v1/gold-cases/:id/revisions` | Session | GoldCaseRevision, GoldWriteResponse, GoldCaseContent | - | - | goldCases.ts |
+| POST | `/v1/gold-cases/:id/decision` | Session | ReviewDecision, GoldWriteResponse | - | - | goldCases.ts |
+| POST | `/v1/gold-cases/:id/withdraw` | Session | Withdraw, GoldWriteResponse | - | - | goldCases.ts |
+| GET | `/health` | Public | Health | - | - | health.ts |
+| GET | `/v1/meta` | Public | Meta | - | - | health.ts |
+| POST | `/v1/simulator/live/next` | Simulator key | LiveNextResponse | - | - | live.ts |
+| POST | `/v1/simulator/live/chase` | Simulator key | - | - | - | live.ts |
+| GET | `/v1/metrics/coverage` | Session | CoverageMetrics, MetricsQuery | - | - | metrics.ts |
+| GET | `/v1/metrics/spend` | Session | SpendMetrics, SpendQuery | - | - | metrics.ts |
+| GET | `/v1/metrics/routing` | Session | RoutingMetrics, MetricsQuery | - | - | metrics.ts |
+| GET | `/v1/metrics/improvements` | Session | ImprovementsMetrics, MetricsQuery | - | - | metrics.ts |
+| GET | `/v1/quality/articulator` | Session | ArticulatorQuality | - | - | metrics.ts |
+| GET | `/v1/monitoring/overview` | Session | MonitoringOverview | - | - | monitoring.ts |
+| GET | `/v1/monitoring/chats/:id` | Session | InteractionEffortDetail | - | - | monitoring.ts |
+| GET | `/v1/monitoring/report.csv` | Session | - | - | `monitoring.report_downloaded` | monitoring.ts |
+| GET | `/v1/observability/api` | Session | - | - | - | observability.ts |
+| GET | `/v1/observability/trace/:correlationId` | Session | CorrelationId | - | - | observability.ts |
+| GET | `/v1/settings/pacing` | Session | PacingSettings | - | - | pacing.ts |
+| PUT | `/v1/settings/pacing` | Session | PacingSettingsUpdate, PacingSettings | `settings.manage` | - | pacing.ts |
+| GET | `/v1/playbooks` | Session | PlaybookListQuery | - | - | playbooks.ts |
+| GET | `/v1/playbooks/:id` | Session | PlaybookDetail | - | - | playbooks.ts |
+| POST | `/v1/playbooks/draft` | Session | PlaybookDraftRequest, PlaybookDraftResponse | - | - | playbooks.ts |
+| POST | `/v1/playbooks` | Session | PlaybookSubmission, GoldWriteResponse | - | - | playbooks.ts |
+| POST | `/v1/playbooks/:id/revisions` | Session | PlaybookSubmission, GoldWriteResponse | - | - | playbooks.ts |
+| POST | `/v1/playbooks/:id/decision` | Session | ReviewDecision, GoldWriteResponse | - | - | playbooks.ts |
+| POST | `/v1/playbooks/:id/withdraw` | Session | Withdraw, GoldWriteResponse | - | - | playbooks.ts |
+| POST | `/v1/playbooks/:id/stp` | Session | StpFlag, GoldWriteResponse | - | - | playbooks.ts |
+| GET | `/v1/reviews` | Session | ReviewListQuery, ReviewQueue | - | - | reviews.ts |
+| POST | `/v1/reviews/:id` | Session | ReviewSubmission, ReviewResponse | - | - | reviews.ts |
+| GET | `/v1/settings` | Public | - | - | - | settings.ts |
+| PUT | `/v1/settings` | Session | DisplaySettingsUpdate | `settings.manage` | - | settings.ts |
+| GET | `/v1/settings/chat-timing` | Session | ChatTimingSettings | - | - | settings.ts |
+| PUT | `/v1/settings/chat-timing` | Session | ChatTimingSettingsUpdate, ChatTimingSettings | `settings.manage` | - | settings.ts |
+| GET | `/v1/settings/reply-consolidation` | Session | ReplyConsolidationSettings | - | - | settings.ts |
+| PUT | `/v1/settings/reply-consolidation` | Session | ReplyConsolidationSettingsUpdate, ReplyConsolidationSettings | `settings.manage` | - | settings.ts |
+| GET | `/v1/settings/history` | Session | - | - | - | settings.ts |
+| POST | `/v1/simulator/customer-turn` | Simulator key | CustomerTurnRequest, CustomerTurnResponse | - | `simulator.customer_turn` | simulator.ts |
+| POST | `/v1/simulator/survey-reply` | Simulator key | SurveyReplyRequest | - | - | simulator.ts |
+| POST | `/v1/simulator/chats/:id/quiet` | Session or simulator key | SimulatorQuiet, SimulatorQuietResponse | - | `simulator.customer_quiet`, `airis.updated` | simulator.ts |
+| POST | `/v1/simulator/chats/:id/another-account` | Session or simulator key | SimulatorAnotherAccountResponse | - | `simulator.another_account` | simulator.ts |
+| GET | `/v1/simulator/chats/:id/inquiry-turn` | Session or simulator key | SimulatorInquiryTurn | - | - | simulator.ts |
+| GET | `/v1/simulator/chats/:id/articulator-turn` | Session or simulator key | SimulatorArticulatorTurn | - | - | simulator.ts |
+| POST | `/v1/simulator/chats/:id/inquiries/:number/authorise` | Session or simulator key | SimulatorAuthoriseResponse | - | - | simulator.ts |
+| POST | `/v1/simulator/email` | Session or simulator key | SimulatorEmailResponse | - | `simulator.email_requested` | simulator.ts |
+| POST | `/v1/surveys` | Session | SendSurvey, SendSurveyResponse | - | - | surveys.ts |
+| GET | `/v1/surveys` | Session | SurveyListQuery | - | - | surveys.ts |
+| GET | `/v1/surveys/:id` | Session | SurveyDetailResponse | - | - | surveys.ts |
+| POST | `/v1/surveys/mailbox/read` | Session | ReadMailbox, MailboxReadResponse | - | - | surveys.ts |
+| GET | `/v1/settings/validation` | Session | ValidationGovernance | - | - | validationSettings.ts |
+| PUT | `/v1/settings/validation` | Session | ValidationGovernance | `settings.manage` | `settings.updated` | validationSettings.ts |
+| GET | `/v1/settings/whatsapp-rates` | Session | WhatsAppRateSettings | - | - | validationSettings.ts |
+| PUT | `/v1/settings/whatsapp-rates` | Session | WhatsAppRateSettings | `settings.manage` | `settings.updated` | validationSettings.ts |
+| POST | `/v1/channels/whatsapp/webhook` | Simulator key | WhatsAppWebhook | - | - | webhook.ts |
+| POST | `/v1/channels/live-chat/webhook` | Simulator key | LiveChatWebhook | - | - | webhook.ts |
+| POST | `/v1/channels/email/inbound` | Simulator key | EmailInbound | - | - | webhook.ts |
+| GET | `/v1/whatsapp-cost/overview` | Session | WaOverview | - | - | whatsappCost.ts |
+| GET | `/v1/whatsapp-cost/roi` | Session | WaRoi | - | - | whatsappCost.ts |
+| GET | `/v1/whatsapp-cost/baseline` | Session | WaBaseline | - | - | whatsappCost.ts |
+| PUT | `/v1/whatsapp-cost/baseline` | Session | - | - | - | whatsappCost.ts |
+| GET | `/v1/whatsapp-cost/reconciliation` | Session | WaReconciliation | - | - | whatsappCost.ts |
+| GET | `/v1/whatsapp-cost/interventions` | Session | WaInterventionQuery, WaInterventionList | - | - | whatsappCost.ts |
+| GET | `/v1/whatsapp-cost/llm-calls` | Session | WaLlmCallQuery, WaLlmCallList | - | - | whatsappCost.ts |
+| GET | `/v1/whatsapp-cost/service-messages` | Session | WaServiceMessageQuery, WaServiceMessageList | - | - | whatsappCost.ts |
+| GET | `/v1/whatsapp-cost/export/:file` | Session | WaExportKind | - | - | whatsappCost.ts |

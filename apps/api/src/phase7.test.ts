@@ -10,7 +10,7 @@ import { AnthropicAirisModel } from "./ai/anthropic.js";
 import { OpenAiAirisModel } from "./ai/openai.js";
 import { costRm } from "./ai/prices.js";
 import { EmotionOut, MessageCheckOut } from "./ai/types.js";
-import { makeTestApp, PHONES, waPayload } from "./testing.js";
+import { makeTestApp, PHONES, waPayload, TEST_SIMULATOR_KEY } from "./testing.js";
 import type { App } from "./app.js";
 import type { AppEnv } from "./context.js";
 
@@ -416,7 +416,7 @@ describe("free-text mode", () => {
     const app = await appWith(claudeEnv(f, { FREE_TEXT_MODE: "true" }));
     await app.listen({ port: 0, host: "127.0.0.1" });
     const base = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
-    const sim = createSimulator({ apiUrl: base, timings: { arrivalMs: 60000, replyMinMs: 10, replyMaxMs: 20, gapMs: 5, reconnectMs: 50 } });
+    const sim = createSimulator({ apiUrl: base, key: () => TEST_SIMULATOR_KEY, timings: { arrivalMs: 60000, replyMinMs: 10, replyMaxMs: 20, gapMs: 5, reconnectMs: 50 } });
     try {
       await sim.start();
       await online(app);

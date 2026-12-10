@@ -9,7 +9,7 @@ import { loadScenarios } from "@dairis/scenarios";
 import { channelRules, customerBurst, SLOT_CHANNELS } from "./chats/channels.js";
 import { tick } from "./chats/scheduler.js";
 import { CHANNEL_ROUTES, customerPost } from "../../simulator/src/simulator.js";
-import { makeTestApp } from "./testing.js";
+import { makeTestApp, ANONYMOUS } from "./testing.js";
 import { at, PHONES, useInboxApp } from "./inbox.helpers.js";
 import type { AppEnv } from "./context.js";
 
@@ -372,12 +372,12 @@ describe("POST /v1/simulator/email", () => {
     expect(h.audits("simulator.email_requested")).toHaveLength(1);
   });
 
-  it("is refused in Live Production, with or without a session, and audits nothing", async () => {
+  it("is refused in Live Production to a production session (403) and to nobody (401), and audits nothing", async () => {
     const app = await makeTestApp({ LIVE_PRODUCTION_ENABLED: "true" });
     try {
-      expect((await app.inject({ method: "POST", url: "/v1/simulator/email" })).statusCode).toBe(403);
-      const token = (await app.inject({ method: "POST", url: "/v1/auth/demo", payload: { mode: "production" } })).json().token as string;
-      const r = await app.inject({ method: "POST", url: "/v1/simulator/email", headers: { authorization: `Bearer ${token}` } });
+      expect((await app.inject({ method: "POST", url: "/v1/simulator/email", headers: ANONYMOUS })).statusCode).toBe(401);
+      const token = app.ctx.sessions.create("chiew", "production", "ewallet").token;
+      const r = await app.inject({ method: "POST", url: "/v1/simulator/email", headers: { ...ANONYMOUS, authorization: `Bearer ${token}` } });
       expect(r.statusCode).toBe(403);
       expect(r.json().error).toBe("Customer Sends an Email is a demo control. Use Simulator mode.");
       expect(app.ctx.db.select().from(schema.auditEvents).all().map((x) => x.action)).not.toContain("simulator.email_requested");

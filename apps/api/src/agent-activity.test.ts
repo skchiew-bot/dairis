@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { schema } from "@dairis/db";
 import { ActivitySettings, ChatAuditTrail, ChatDetail, InteractionEffortDetail, MonitoringOverview, PostActivitySignalsResponse, type Event, type FocusSignalKind } from "@dairis/contracts";
-import { makeTestApp } from "./testing.js";
+import { makeTestApp, ANONYMOUS } from "./testing.js";
 import { tick } from "./chats/scheduler.js";
 import { getChatDetail } from "./chats/views.js";
 import { stateOf } from "./airis/state.js";
@@ -63,7 +63,7 @@ async function putSettings(payload: unknown, as = "rina") {
 
 describe("POST /v1/activity/signals", () => {
   it("401 without a session, and nothing is stored", async () => {
-    const r = await app.inject({ method: "POST", url: "/v1/activity/signals", payload: batch([{ kind: "heartbeat", chatId: null, at: ago(1) }]) });
+    const r = await app.inject({ method: "POST", url: "/v1/activity/signals", payload: batch([{ kind: "heartbeat", chatId: null, at: ago(1) }]), headers: ANONYMOUS });
     expect(r.statusCode).toBe(401);
     expect(signals()).toHaveLength(0);
     expect(audits("activity.signals_recorded")).toHaveLength(0);
@@ -277,7 +277,7 @@ describe("Agent Monitoring", () => {
   const chiew = () => personById(app.ctx, "chiew")!;
 
   it("401 without a session on every monitoring route", async () => {
-    for (const url of ["/v1/monitoring/overview", "/v1/monitoring/chats/T-1", "/v1/monitoring/report.csv"]) expect((await app.inject(url)).statusCode).toBe(401);
+    for (const url of ["/v1/monitoring/overview", "/v1/monitoring/chats/T-1", "/v1/monitoring/report.csv"]) expect((await app.inject({ url: url, headers: ANONYMOUS })).statusCode).toBe(401);
   });
 
   it("team scope for a Team Lead, self scope for an agent", async () => {
@@ -403,7 +403,7 @@ describe("GET and PUT /v1/settings/activity", () => {
 
   it("refuses a change without settings.manage (403 for Chiew, 401 signed out)", async () => {
     expect((await putSettings({ agentNudges: false }, "chiew")).statusCode).toBe(403);
-    expect((await app.inject({ method: "PUT", url: "/v1/settings/activity", payload: { agentNudges: false } })).statusCode).toBe(401);
+    expect((await app.inject({ method: "PUT", url: "/v1/settings/activity", payload: { agentNudges: false }, headers: ANONYMOUS })).statusCode).toBe(401);
     expect(ActivitySettings.parse((await app.inject("/v1/settings/activity")).json())).toEqual({ trackingEnabled: true, agentNudges: true });
   });
 });

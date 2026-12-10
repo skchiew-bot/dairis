@@ -156,7 +156,7 @@ test("Settings › Conversation Pacing: Allow Urgent Override is on by default a
   await pause.fill("30");
   await page.getByRole("button", { name: "Save Chat Timing" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved. New timings apply from the next check." })).toBeVisible({ timeout: T });
-  expect((await (await fetch(`${stack.api}/v1/settings/chat-timing`)).json()).sendPauseSec).toBe(30);
+  expect(((await (await fetch(`${stack.api}/v1/settings/chat-timing`, { headers: await bearerFor(stack.api, "rina") })).json()) as { sendPauseSec: number }).sendPauseSec).toBe(30);
   await switchUser(page, "Chiew");
   await goTo(page, "Workbench");
   await expect(page.getByRole("heading", { name: "My Chats" })).toBeVisible({ timeout: T });

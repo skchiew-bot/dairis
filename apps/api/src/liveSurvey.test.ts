@@ -11,7 +11,10 @@ import type { AppEnv } from "./context.js";
 import type { AirisModel, AirisRunResult, AirisTask } from "./ai/types.js";
 import type { Models } from "./ai/service.js";
 import { worldOf } from "./routes/events.js";
-import { freshDb, waPayload } from "./testing.js";
+import { freshDb, waPayload, TEST_SIMULATOR_KEY } from "./testing.js";
+import { SIMULATOR_KEY_HEADER } from "./auth/simulatorKey.js";
+/** A call with no Live token here comes from the Simulator demo laptop: Chiew's Simulator session and the simulator's key (webhooks, customer turns). */
+const simulatorSide = () => ({ [SIMULATOR_KEY_HEADER]: TEST_SIMULATOR_KEY, authorization: `Bearer ${app.ctx.sessions.create("chiew", "simulator").token}` });
 
 /** Caira's survey in Live (docs/live-ewallet.md): close, email, AI customer reply, mailbox read, insight and evaluation. Throwaway password, fictional customers, a fake Mailpit, no network. */
 
@@ -33,6 +36,7 @@ afterEach(async () => {
 });
 
 const env = (extra: AppEnv = {}): AppEnv => ({
+  SIMULATOR_KEY: TEST_SIMULATOR_KEY,
   AI_PROVIDER: "mock",
   HEARTBEAT_MS: 15000,
   AIRIS_AUTO_DELAY_MS: 30000,
@@ -56,8 +60,8 @@ async function boot(extra: AppEnv = {}, liveModels?: Models) {
   app = await buildApp({ db, sqlite, env: env(extra), liveModels });
   return app;
 }
-const post = (url: string, payload: unknown, token?: string) => app.inject({ method: "POST", url, payload: payload as object, headers: token ? { authorization: `Bearer ${token}` } : {} });
-const get = (url: string, token?: string) => app.inject({ method: "GET", url, headers: token ? { authorization: `Bearer ${token}` } : {} });
+const post = (url: string, payload: unknown, token?: string) => app.inject({ method: "POST", url, payload: payload as object, headers: token ? { authorization: `Bearer ${token}` } : simulatorSide() });
+const get = (url: string, token?: string) => app.inject({ method: "GET", url, headers: token ? { authorization: `Bearer ${token}` } : simulatorSide() });
 const auditRows = (action: string) => app.ctx.db.select().from(schema.auditEvents).where(eq(schema.auditEvents.action, action)).all();
 const liveToken = async () => Session.parse((await post("/v1/auth/live", { username: USER, password: PASSWORD })).json()).token;
 const simulatorToken = async () => Session.parse((await post("/v1/auth/demo", { mode: "simulator" })).json()).token;

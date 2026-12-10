@@ -68,7 +68,7 @@ Switch person from the name chip at the top right (**Switch Demo User**). A chan
 
 | What you see | What to do |
 | --- | --- |
-| No customers arrive | Make sure you pressed **Go Available** in the Workbench. Then press **Reset** in the Demo Control Center and start again. |
+| No customers arrive | Make sure you pressed **Go Available** in the Workbench. Then press **Reset** in the Demo Control Center and start again. If the terminal shows "the API refused the simulator's key", the API and the simulator hold different keys: remove `SIMULATOR_KEY` from `.env` (or give both the same value) and run `pnpm demo` again. |
 | "Not available yet" in a panel | The API is still starting or stopped. Wait five seconds. If it stays, stop the terminal (Ctrl+C) and run `pnpm demo` again. |
 | Send stays grey | Read the line above Send: the pause countdown, a warning to confirm with **Send Anyway**, or a hard stop to fix with **Use Rewrite**. This is the demo working. |
 | The page looks stuck | Reload the browser tab. The state lives in the API, so nothing is lost. |

@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { ApiHealthReport, CORRELATION_HEADER, ChatList, SettingsHistory, Trace } from "@dairis/contracts";
 import { schema } from "@dairis/db";
 import type { App } from "./app.js";
-import { bearerFor, makeTestApp, PHONES, waPayload } from "./testing.js";
+import { bearerFor, makeTestApp, PHONES, waPayload, ANONYMOUS } from "./testing.js";
 import { tick } from "./chats/scheduler.js";
 import { writeAudit } from "./audit/index.js";
 import { recordSettingChange } from "./audit/settings.js";
@@ -157,7 +157,7 @@ describe("GET /v1/observability/api", () => {
   const sample = (o: Partial<RequestSample>): RequestSample => ({ at: NOW - 60_000, method: "GET", route: "/v1/chats/:id", status: 200, ms: 10, correlationId: null, actor: null, chatId: null, world: null, ...o });
 
   it("needs a signed-in session", async () => {
-    expect((await app.inject("/v1/observability/api")).statusCode).toBe(401);
+    expect((await app.inject({ url: "/v1/observability/api", headers: ANONYMOUS })).statusCode).toBe(401);
   });
 
   it("counts requests per route pattern with errors (500 and above), p50, p95 and max from the window", async () => {
@@ -238,7 +238,7 @@ describe("GET /v1/observability/api", () => {
 
 describe("GET /v1/observability/trace/:correlationId", () => {
   it("needs a signed-in session and a valid id", async () => {
-    expect((await app.inject("/v1/observability/trace/web-12345678")).statusCode).toBe(401);
+    expect((await app.inject({ url: "/v1/observability/trace/web-12345678", headers: ANONYMOUS })).statusCode).toBe(401);
     expect((await app.inject({ url: "/v1/observability/trace/bad%20id!", headers: await bearerFor(app, "chiew") })).statusCode).toBe(400);
   });
 
@@ -298,7 +298,7 @@ describe("GET /v1/observability/trace/:correlationId", () => {
 describe("role-based access: requirePermission", () => {
   it("answers 401 without a session, 403 with a sentence-case message and an access.denied row for an agent, and lets the Team Lead in", async () => {
     const url = "/v1/settings/chat-timing";
-    expect((await app.inject({ method: "PUT", url, payload: { agentWaitAlertMin: 1 } })).statusCode).toBe(401);
+    expect((await app.inject({ method: "PUT", url, payload: { agentWaitAlertMin: 1 }, headers: ANONYMOUS })).statusCode).toBe(401);
     const chiew = await app.inject({ method: "PUT", url, payload: { agentWaitAlertMin: 1 }, headers: await bearerFor(app, "chiew") });
     expect(chiew.statusCode).toBe(403);
     expect(chiew.json()).toEqual({ error: "Only a Team Lead can change settings" });
@@ -316,7 +316,7 @@ describe("role-based access: requirePermission", () => {
     for (const r of routes) {
       const url = r.url.replace(/:(\w+)/g, "x");
       expect((await app.inject({ method: r.method as "PUT", url, payload: { anything: "at all" }, headers: chiew })).statusCode, `${r.method} ${url}`).toBe(403);
-      expect((await app.inject({ method: r.method as "PUT", url, payload: {} })).statusCode, `${r.method} ${url}`).toBe(401);
+      expect((await app.inject({ method: r.method as "PUT", url, payload: {}, headers: ANONYMOUS })).statusCode, `${r.method} ${url}`).toBe(401);
     }
     expect(JSON.stringify(app.ctx.db.select().from(schema.settings).all())).toBe(before);
     expect(audits().filter((a) => a.action === "settings.updated")).toHaveLength(0);
@@ -335,7 +335,7 @@ describe("configuration management", () => {
     await app.inject({ method: "PUT", url: "/v1/settings", payload: { turnArrowsAnimated: false }, headers: rina });
     await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { holdSeconds: 15 }, headers: rina });
 
-    expect((await app.inject("/v1/settings/history")).statusCode).toBe(401);
+    expect((await app.inject({ url: "/v1/settings/history", headers: ANONYMOUS })).statusCode).toBe(401);
     const history = SettingsHistory.parse((await app.inject({ url: "/v1/settings/history", headers: await bearerFor(app, "chiew") })).json());
     expect(history.changes.map((c) => [c.area, c.before, c.after, c.actor])).toEqual([
       ["reply-consolidation", { holdSeconds: 10 }, { holdSeconds: 15 }, "rina"],

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { AirisPanel, ChatActionResponse, ChatDetail, CloseChatResponse, DisplaySettings, Journey, RevealResponse, SendMessageResponse, type Event } from "@dairis/contracts";
 import { schema } from "@dairis/db";
-import { bearerFor, makeTestApp, PHONES, waPayload } from "../testing.js";
+import { bearerFor, makeTestApp, PHONES, waPayload, ANONYMOUS } from "../testing.js";
 import type { App } from "../app.js";
 
 let app: App;
@@ -367,7 +367,7 @@ describe("concurrency", () => {
 describe("settings", () => {
   it("GET returns blinkEnabled true; PUT needs settings.manage and is audited as the signed-in Team Lead", async () => {
     expect(DisplaySettings.parse((await app.inject("/v1/settings")).json())).toEqual({ blinkEnabled: true, apiActivityVisible: false, turnArrowsAnimated: true, nextStepCheck: false });
-    expect((await app.inject({ method: "PUT", url: "/v1/settings", payload: { blinkEnabled: false } })).statusCode).toBe(401);
+    expect((await app.inject({ method: "PUT", url: "/v1/settings", payload: { blinkEnabled: false }, headers: ANONYMOUS })).statusCode).toBe(401);
     const chiew = await bearerFor(app, "chiew");
     expect((await app.inject({ method: "PUT", url: "/v1/settings", payload: { blinkEnabled: false }, headers: chiew })).statusCode).toBe(403);
     expect(audits("settings.updated")).toHaveLength(0);

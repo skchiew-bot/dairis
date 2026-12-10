@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { ChatTimingSettings, CloseChatResponse, AirisPanel, type Event } from "@dairis/contracts";
 import { schema } from "@dairis/db";
 import { tick } from "./chats/scheduler.js";
+import { ANONYMOUS } from "./testing.js";
 import { stateOf } from "./airis/state.js";
 import { at, PHONES, useInboxApp } from "./inbox.helpers.js";
 
@@ -360,7 +361,7 @@ describe("GET and PUT /v1/settings/chat-timing", () => {
   });
 
   it("needs settings.manage, as every settings change does: 401 signed out, 403 for an agent, and the Team Lead is the actor", async () => {
-    expect((await h.app.inject({ method: "PUT", url: "/v1/settings/chat-timing", payload: { reminderCount: 1 } })).statusCode).toBe(401);
+    expect((await h.app.inject({ method: "PUT", url: "/v1/settings/chat-timing", payload: { reminderCount: 1 }, headers: ANONYMOUS })).statusCode).toBe(401);
     const { token } = (await h.post("/v1/auth/demo", { mode: "simulator", agentId: "chiew" })).json();
     const refused = await h.app.inject({ method: "PUT", url: "/v1/settings/chat-timing", payload: { reminderCount: 1 }, headers: { authorization: `Bearer ${token}` } });
     expect(refused.statusCode).toBe(403);
