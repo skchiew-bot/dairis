@@ -88,6 +88,10 @@ export interface ChatState {
   liveChase?: { anchor: string; sent: number };
   /** Agent Activity (docs/agent-activity.md section 5): the struggle level Airis last recorded, when it began and the likely cause. Absent reads as none. */
   struggle?: { level: "none" | "watch" | "help"; since: string; cause: string | null };
+  /** Burst guard (docs/behavioral-intelligence.md 5.5): the firstAt of the burst already warned about, so each burst warns once. */
+  burstWarned?: string | null;
+  /** Message optimization (5.7, recommend mode): the advice waiting for the agent's decision. Cleared when a reply goes out. */
+  advice?: { id: string; kind: "greeting_only" | "waiting_note" | "fragment" | "follow_up"; original: string; recommendation: string | null; substantive: boolean; at: string } | null;
 }
 
 export const emptyState = (): ChatState => ({ replies: 0, verifyRequested: false, verifyPassed: 0, warnings: 0, policyPending: false, supervisorAlerted: false, suggestion: null, handover: null, caseCheck: null, lastBlock: null, openedCase: null, playbook: {}, reminders: null, quiet: false, hold: null, holdMeta: null, pendingGreeting: null, analysis: null, checkCache: {}, lastSend: null, activeInquiry: 1, verifyOrder: [], articulator: emptyArticulator(), waitSet: null, close: null });

@@ -31,6 +31,7 @@ import { livePersonaScenarios } from "./live/world.js";
 import { liveRoutes } from "./routes/live.js";
 import { activityRoutes } from "./routes/activity.js";
 import { pacingRoutes } from "./routes/pacing.js";
+import { validationSettingsRoutes } from "./routes/validationSettings.js";
 import { monitoringRoutes } from "./routes/monitoring.js";
 import { Engine } from "./airis/engine.js";
 
@@ -138,6 +139,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<App> {
   await app.register(liveRoutes, ctx);
   await app.register(activityRoutes, ctx);
   await app.register(pacingRoutes, ctx);
+  await app.register(validationSettingsRoutes, ctx);
   await app.register(monitoringRoutes, ctx);
   await app.register(eventRoutes, ctx);
 

@@ -83,7 +83,18 @@ describe("a delivered send starts the pause", () => {
     const err = await app.ctx.engine.send(ID, { text: NEXT }, "chiew", at(6)).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HttpError);
     expect((err as HttpError).statusCode).toBe(409);
-    expect((err as HttpError).body).toEqual({ code: "send_paused", message: "Message sent. Send unlocks in 24 seconds, or as soon as the customer replies.", pausedUntil: at(30).toISOString() });
+    // docs/behavioral-intelligence.md 5.3: the body also lists the reasons the agent may give to send now (overrides are on by default).
+    expect((err as HttpError).body).toEqual({
+      code: "send_paused",
+      message: "Message sent. Send unlocks in 24 seconds, or as soon as the customer replies.",
+      pausedUntil: at(30).toISOString(),
+      overrideReasons: [
+        { reason: "correction", label: "Correction" },
+        { reason: "urgent_safety", label: "Urgent Safety" },
+        { reason: "customer_requested", label: "Customer Requested" },
+        { reason: "essential_information", label: "Essential Information" },
+      ],
+    });
   });
 
   it("a customer message ends the pause at once and the next send is accepted", async () => {
@@ -108,7 +119,7 @@ describe("a delivered send starts the pause", () => {
 });
 
 describe("sends that deliver nothing start no pause", () => {
-  beforeEach(() => boot({ REPLY_CONSOLIDATION: "on" }));
+  beforeEach(() => boot({ REPLY_CONSOLIDATION: "on", REPLY_CONSOLIDATION_MODE: "hold" }));
 
   it("a held send starts no pause, adding to the hold is accepted, and the pause starts when the hold is delivered", async () => {
     const held = await engineSend("Let me check the price for you.", 0);

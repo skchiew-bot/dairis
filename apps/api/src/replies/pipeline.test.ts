@@ -15,7 +15,7 @@ let app: App;
 let events: Event[] = [];
 let n = 0;
 beforeEach(async () => {
-  app = await makeTestApp({ AIRIS_AUTO_DELAY_MS: 0, REPLY_CONSOLIDATION: "on" });
+  app = await makeTestApp({ AIRIS_AUTO_DELAY_MS: 0, REPLY_CONSOLIDATION: "on", REPLY_CONSOLIDATION_MODE: "hold" });
   events = [];
   app.ctx.bus.subscribe((e) => events.push(e));
 });

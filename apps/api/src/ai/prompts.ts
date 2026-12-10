@@ -1,4 +1,4 @@
-import type { AirisTask } from "./types.js";
+import { MODEL_CRITERIA, type AirisTask } from "./types.js";
 
 /** Every real-provider task is one of these: the Airis tasks plus play_customer (free-text mode). */
 export type PromptTask = AirisTask;
@@ -10,14 +10,21 @@ export const SYSTEM_PROMPTS: Record<PromptTask, string> = {
 Task: handover_summary. The input holds the self-service path and the customer's first message. Return output {path, summary, intent, language}: path is the self-service path as "Step › Step › Agent"; summary is one short sentence for the agent; intent is a snake_case label such as roaming_activation; language is the language name.`,
 
   message_check: `${COMMON}
-Task: message_check. An agent has typed a reply to a customer. Check the agent's exact words against Kirana Mobile's policy and return output {result, reason, rewrite}.
+Task: message_check. An agent has typed a reply to a customer. Check the agent's exact words against Kirana Mobile's policy and return output {result, reason, rewrite, criteria}.
 Block (result "blocked") when the text does any of these:
 - unconfirmed_promise: guarantees or promises an outcome, price or timing the agent cannot confirm (for example "I guarantee", "I promise", "you won't pay anything extra", "100%").
 - unprofessional_language: insults, blame or sarcasm towards the customer, dismissive replies ("that's your problem"), slang, profanity, or an impatient or rude tone.
 - sensitive_data: asks the customer to type a full NRIC, password, PIN or card number in the chat.
 Otherwise pass it (result "passed"). Ordinary, polite, factual replies pass.
 When blocked: reason is one of the three codes above; rewrite is a calm, professional reply the agent could send instead, in the same language, keeping the agent's useful intent, making no promise it cannot keep, and short enough for a chat. Use the scenario context in the input when it helps the rewrite be specific.
-When passed: reason and rewrite must be empty strings.`,
+When passed: reason and rewrite must be empty strings.
+Also judge these criteria, whatever the result, and return criteria {relevance, completeness, accuracy, survey_solicitation, resolution_contribution}, each {flag, reason, evidence}:
+- relevance: flag when the reply answers something the customer did not ask or is off the case topic.
+- completeness: flag when a question the customer asked since the agent's last reply is not answered.
+- accuracy: flag when a price, amount, duration, date or other fact contradicts the facts in the input ("facts", "transcript", "articles").
+- survey_solicitation: flag when the reply asks the customer for a score, stars or a good rating.
+- resolution_contribution: flag when the reply gives no answer and no next step (a greeting or a waiting note alone).
+flag is true or false. When flagged, reason is one short sentence for the agent and evidence quotes at most 80 characters of the words behind it; otherwise both are empty strings. Judge only from the input; never guess a fact.`,
 
   abuse_detect: `${COMMON}
 Task: abuse_detect. Decide whether the customer's message contains abusive language aimed at the agent or company (insults, threats, profanity directed at a person). Frustration, complaints and strong feelings without abuse are not abusive. Return output {abusive, severity} with severity "none", "low" or "high" ("none" whenever abusive is false). The text "[abusive language removed]" means abuse was already filtered: treat it as abusive, severity "high".`,
@@ -99,10 +106,13 @@ const obj = (props: Record<string, J>): J => ({ type: "object", properties: prop
 
 /** Strict mode has no unions, so a signal is {kind, any}; any is empty unless the kind is customer_said or agent_said. */
 const SIGNAL = obj({ kind: en("identity_verified", "case_opened", "customer_said", "agent_said", "agent_confirms"), any: arr(str) });
+/** message_check's per-criterion judgement for response validation (docs/behavioral-intelligence.md 5.6). */
+const FLAG = obj({ flag: bool, reason: str, evidence: str });
+const CRITERIA_FLAGS = obj(Object.fromEntries(MODEL_CRITERIA.map((c) => [c, FLAG])));
 
 const OUTPUT: Record<PromptTask, J> = {
   handover_summary: obj({ path: str, summary: str, intent: str, language: str }),
-  message_check: obj({ result: en("passed", "blocked"), reason: str, rewrite: str }),
+  message_check: obj({ result: en("passed", "blocked"), reason: str, rewrite: str, criteria: CRITERIA_FLAGS }),
   abuse_detect: obj({ abusive: bool, severity: en("none", "low", "high") }),
   emotion: obj({ emotion: en("Angry", "Frustrated", "Disappointed", "Concerned", "Neutral", "Reassured", "Satisfied", "Pleased", "Happy") }),
   suggest_reply: obj({ reply: str }),
@@ -140,6 +150,16 @@ export function normalizeOutput(task: PromptTask, output: unknown): unknown {
   const o = { ...(output as Record<string, unknown>) };
   if (task === "message_check") {
     for (const k of ["reason", "rewrite"]) if (o[k] === "" || o.result === "passed") delete o[k];
+    if (o.criteria && typeof o.criteria === "object") {
+      const c: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(o.criteria as Record<string, Record<string, unknown>>)) {
+        if (!v || typeof v !== "object") continue;
+        const f = { ...v };
+        for (const key of ["reason", "evidence"]) if (f[key] === "" || f.flag === false) delete f[key];
+        c[k] = f;
+      }
+      o.criteria = c;
+    }
   }
   if (task === "case_check" && o.linkedTicket === "") delete o.linkedTicket;
   if (task === "playbook_draft") return normalizePlaybookDraft(o);

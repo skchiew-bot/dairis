@@ -30,8 +30,12 @@ const RULES: Record<InteractionChannel, ChannelRules> = {
 
 export const channelRules = (channel: InteractionChannel): ChannelRules => RULES[channel];
 
-/** The send pause for a chat on this channel: the setting where the channel has one, else 0 (no pause). */
-export const sendPauseSecFor = (channel: InteractionChannel, sendPauseSec: number) => (RULES[channel].sendPause ? sendPauseSec : 0);
+/**
+ * The send pause for a chat on this channel: the setting where the channel has one, else 0 (no pause). Live Chat uses the pacing
+ * setting liveChatPauseSec when it is set (docs/behavioral-intelligence.md 5.3); WhatsApp always uses chat timing's sendPauseSec.
+ */
+export const sendPauseSecFor = (channel: InteractionChannel, sendPauseSec: number, liveChatPauseSec: number | null = null) =>
+  !RULES[channel].sendPause ? 0 : channel === "live_chat" && liveChatPauseSec !== null ? liveChatPauseSec : sendPauseSec;
 
 /** The channels whose chats take a slot: what slot counting filters on. */
 export const SLOT_CHANNELS: InteractionChannel[] = InteractionChannel.options.filter((c) => RULES[c].takesSlot);
@@ -56,7 +60,7 @@ const isCompanyMessage = (m: BurstMessage) => m.sender === "agent" || (m.sender 
  * the last company message, the window with the most messages wins (the latest on a tie). Identity answers are not counted.
  * Null for a channel without burst detection and for an ended chat. `messages` are oldest first.
  */
-export function customerBurst(chat: { channel: InteractionChannel; section: string }, messages: BurstMessage[], file: Pick<ChannelsFile, "burst">): CustomerBurst | null {
+export function customerBurst(chat: { channel: InteractionChannel; section: string }, messages: BurstMessage[], file: Pick<ChannelsFile, "burst">, settle?: { settleSec: number; now: Date }): CustomerBurst | null {
   if (!channelRules(chat.channel).burst || chat.section === "ended") return null;
   let lastCompany = messages.length - 1;
   while (lastCompany >= 0 && !isCompanyMessage(messages[lastCompany])) lastCompany--;
@@ -74,5 +78,8 @@ export function customerBurst(chat: { channel: InteractionChannel; section: stri
   const count = best.to - best.from + 1;
   if (count < file.burst.minMessages) return null;
   const seconds = Math.max(1, Math.round((times[best.to].ms - times[best.from].ms) / 1000));
-  return { count, firstAt: times[best.from].at, lastAt: times[best.to].at, text: burstText(file, count, seconds), settlesAt: null };
+  // Burst guard (docs/behavioral-intelligence.md 5.5): still settling until the customer's last message plus burstSettleSec; null once passed.
+  const settlesMs = settle ? times[times.length - 1].ms + settle.settleSec * 1000 : 0;
+  const settlesAt = settle && settlesMs > settle.now.getTime() ? new Date(settlesMs).toISOString() : null;
+  return { count, firstAt: times[best.from].at, lastAt: times[best.to].at, text: burstText(file, count, seconds), settlesAt };
 }

@@ -45,7 +45,14 @@ export interface AbuseInput extends ScenarioInput {
 // ---- task outputs (zod; real providers validate against the same schemas) ----
 export const HandoverOut = z.object({ path: z.string(), summary: z.string(), intent: z.string(), language: z.string() });
 export type HandoverOut = z.infer<typeof HandoverOut>;
-export const MessageCheckOut = MessageCheck;
+/**
+ * Response validation (docs/behavioral-intelligence.md 5.6): a real provider also judges the criteria no rule can fully decide.
+ * flag false means the model assessed it and found nothing. The Mock provider leaves criteria out, so those criteria are not assessed.
+ */
+export const MODEL_CRITERIA = ["relevance", "completeness", "accuracy", "survey_solicitation", "resolution_contribution"] as const;
+export type ModelCriterion = (typeof MODEL_CRITERIA)[number];
+export const ModelCriterionFlag = z.object({ flag: z.boolean(), reason: z.string().max(300).optional(), evidence: z.string().max(300).optional() });
+export const MessageCheckOut = MessageCheck.extend({ criteria: z.object(Object.fromEntries(MODEL_CRITERIA.map((c) => [c, ModelCriterionFlag])) as Record<ModelCriterion, typeof ModelCriterionFlag>).partial().optional() });
 export type MessageCheckOut = z.infer<typeof MessageCheckOut>;
 export const AbuseOut = z.object({ abusive: z.boolean(), severity: z.enum(["none", "low", "high"]) });
 export type AbuseOut = z.infer<typeof AbuseOut>;

@@ -180,7 +180,7 @@ describe("POST /v1/channels/email/inbound", () => {
 });
 
 describe("the pacing rules per channel, with reply consolidation and Kept Warm on", () => {
-  withApp({ REPLY_CONSOLIDATION: "on", KEEP_WARM: "on" });
+  withApp({ REPLY_CONSOLIDATION: "on", REPLY_CONSOLIDATION_MODE: "hold", KEEP_WARM: "on" });
 
   it("a queued Live Chat customer is kept warm; an email with nobody available waits unassigned, is never kept warm, and is handed out when an agent comes online", async () => {
     await sayLive(PHONES.priya, "Hello");
@@ -286,7 +286,12 @@ describe("customer burst", () => {
     const burst = (await summary("C-1004")).burst;
     expect(burst).toMatchObject({ count: 3 });
     expect(burst!.text).toMatch(/^The customer sent 3 messages in \d+ seconds?\. Read them all, then answer in one reply\.$/);
-    await send("C-1004", "Postpaid 89 has more data, and neither has a contract.");
+    expect(burst!.settlesAt).not.toBeNull();
+    // The burst guard (docs/behavioral-intelligence.md 5.5) warns once while the customer is still explaining; the resend goes out.
+    const warned = await send("C-1004", "Postpaid 89 has more data, and neither has a contract.");
+    expect(warned.statusCode).toBe(409);
+    expect(warned.json()).toMatchObject({ code: "burst_settling", count: 3 });
+    expect((await send("C-1004", "Postpaid 89 has more data, and neither has a contract.")).statusCode).toBe(200);
     expect((await summary("C-1004")).burst).toBeNull();
   });
 

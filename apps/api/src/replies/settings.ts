@@ -7,7 +7,7 @@ import type { AppContext } from "../context.js";
 export const RC_PREFIX = "replyConsolidation.";
 type Settings = z.infer<typeof ReplyConsolidationSettings>;
 export type RcKey = keyof Settings;
-export const RC_KEYS: RcKey[] = ["greetingMode", "holdSeconds", "waitingNoteMaxHoldSeconds", "debounceSeconds", "exceptions", "queues", "retentionDays", "devCostRm", "runningCostRmPerMonth"];
+export const RC_KEYS: RcKey[] = ["mode", "greetingMode", "holdSeconds", "waitingNoteMaxHoldSeconds", "debounceSeconds", "exceptions", "queues", "retentionDays", "devCostRm", "runningCostRmPerMonth"];
 
 /** REPLY_CONSOLIDATION=off turns every queue off by default (the e2e stacks for specs 01 to 08 and the unit tests). */
 export const consolidationDefaultOn = (env: AppContext["env"]) => String(env.REPLY_CONSOLIDATION ?? "").trim().toLowerCase() !== "off";

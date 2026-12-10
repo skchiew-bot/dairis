@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { schema } from "@dairis/db";
-import type { WaBaseline, WaInterventionList, WaLlmCallList, WaOverview, WaReconciliation, WaRoi, WaServiceMessageList } from "@dairis/contracts";
+import type { SavingsSplit, WaBaseline, WaInterventionList, WaLlmCallList, WaOverview, WaReconciliation, WaRoi, WaServiceMessageList } from "@dairis/contracts";
 import type { z } from "zod";
 import { HttpError, type AppContext } from "../context.js";
 import { liveMonth, queueOfScenario } from "./history.js";
 import { readReplySettings } from "./settings.js";
+import { readWhatsAppRates } from "./rates.js";
 
 /** The WhatsApp Cost figures (docs/reply-consolidation.md sections 6 and 7). Everything is computed from the log tables; the web only formats. */
 export const PAGE_SIZE = 50;
@@ -157,7 +158,32 @@ export function overview(ctx: AppContext, queue: string | null): z.infer<typeof 
       }),
     };
   });
-  return { rateRm: wa.rateRm, freeAllowance: wa.freeAllowance, numbers: numbers(ctx), queues: allQueues(ctx), queue, months, simulated: true };
+  return { rateRm: wa.rateRm, freeAllowance: wa.freeAllowance, numbers: numbers(ctx), queues: allQueues(ctx), queue, months, savings: savingsSplit(ctx, queue), simulated: true };
+}
+
+/**
+ * Message optimization savings in the live month (docs/behavioral-intelligence.md 5.7), from the decision rows of reply_interventions:
+ * confirmed (the agent took the advice, so a message did not go out) and estimated (an avoidable message went out as written), each
+ * priced per business number with the configured WhatsApp rates and free allowance. The two are never added together.
+ */
+export function savingsSplit(ctx: AppContext, queue: string | null): SavingsSplit {
+  const rates = readWhatsAppRates(ctx);
+  const month = liveMonth(ctx);
+  const charging = month >= chargingMonth(ctx);
+  const rows = all<{ numberId: string; outcome: string; n: number; avoided: number }>(ctx, sql`SELECT number_id AS numberId, outcome, count(*) AS n, sum(messages_avoided) AS avoided FROM reply_interventions WHERE ${LIVE_INTERVENTION_ROW} AND outcome IS NOT NULL ${queue ? sql`AND queue = ${queue}` : sql``} GROUP BY number_id, outcome`);
+  const whole = wholeSent(ctx);
+  const out = { confirmedMessages: 0, confirmedRm: 0, estimatedMessages: 0, estimatedRm: 0 };
+  for (const n of numbers(ctx)) {
+    const sent = whole.get(`${month}|${n.id}`) ?? 0;
+    const confirmed = rows.filter((r) => r.numberId === n.id && r.outcome === "confirmed").reduce((a, r) => a + r.avoided, 0);
+    const estimated = rows.filter((r) => r.numberId === n.id && r.outcome === "estimated").reduce((a, r) => a + r.n, 0);
+    out.confirmedMessages += confirmed;
+    out.estimatedMessages += estimated;
+    out.confirmedRm += metaSaving(sent, confirmed, rates.freePerNumberPerMonth, rates.ratePerMessageRm, charging);
+    // An estimated message was sent: what it would have saved is priced as if it had not gone out.
+    out.estimatedRm += metaSaving(Math.max(0, sent - estimated), estimated, rates.freePerNumberPerMonth, rates.ratePerMessageRm, charging);
+  }
+  return { ...out, confirmedRm: round(out.confirmedRm, 4), estimatedRm: round(out.estimatedRm, 4), ratePerMessageRm: rates.ratePerMessageRm, freePerNumberPerMonth: rates.freePerNumberPerMonth };
 }
 
 /** How much of its month a period covers: the live month runs to its history date (6 Dec), the others are whole. */

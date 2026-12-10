@@ -13,6 +13,7 @@ import { nextStepDue, nextStepEnabled, stepNextStep } from "../airis/nextStep.js
 import { computeWait, customerReplySecOf, isCustomerFacing, reminderPlan, reminderTagPattern, waitLevelOf } from "./waiting.js";
 import { chatStruggle } from "../activity/service.js";
 import { channelRules, customerBurst, sendPauseSecFor } from "./channels.js";
+import { readPacingSettings } from "./pacingSettings.js";
 
 type Summary = z.infer<typeof ChatSummary>;
 type Detail = z.infer<typeof ChatDetail>;
@@ -65,11 +66,13 @@ type ChatRow = typeof schema.chats.$inferSelect;
 /** What the waiting fields need beyond the chat itself: the settings, the reminder tag and the clock. */
 interface ViewEnv {
   timing: ReturnType<typeof readChatTiming>;
+  /** Pacing (docs/behavioral-intelligence.md 5.3 and 5.5): the Live Chat cooldown and the burst settle time. */
+  pacing: ReturnType<typeof readPacingSettings>;
   reminderTag: RegExp;
   now: Date;
   channels: AppContext["scenarios"]["channels"];
 }
-const viewEnv = (ctx: AppContext, now: Date): ViewEnv => ({ timing: readChatTiming(ctx), reminderTag: reminderTagPattern(ctx.scenarios.reminders.tag), now, channels: ctx.scenarios.channels });
+const viewEnv = (ctx: AppContext, now: Date): ViewEnv => ({ timing: readChatTiming(ctx), pacing: readPacingSettings(ctx), reminderTag: reminderTagPattern(ctx.scenarios.reminders.tag), now, channels: ctx.scenarios.channels });
 
 function toSummary(db: Db, chat: ChatRow, customerName: string, env: ViewEnv): Summary {
   const msgs = messagesOf(db, chat.id);
@@ -102,8 +105,8 @@ function toSummary(db: Db, chat: ChatRow, customerName: string, env: ViewEnv): S
     waitLevel: wait.waitingOn === "agent" && wait.waitingSince ? waitLevelOf(wait.waitingSince, env.now, env.timing) : null,
     reminders,
     waitingSetAt: wait.setAt,
-    sendPausedUntil: sendPausedUntil(msgs, sendPauseSecFor(chat.channel, env.timing.sendPauseSec), env.now),
-    burst: customerBurst(chat, msgs, env.channels),
+    sendPausedUntil: sendPausedUntil(msgs, sendPauseSecFor(chat.channel, env.timing.sendPauseSec, env.pacing.liveChatPauseSec), env.now),
+    burst: customerBurst(chat, msgs, env.channels, { settleSec: env.pacing.burstSettleSec, now: env.now }),
   });
 }
 

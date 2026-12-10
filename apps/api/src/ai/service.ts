@@ -120,6 +120,11 @@ export class AiService {
     return this.models.primary.provider;
   }
 
+  /** The primary model that serves this chat (response validation names it when a check was served from the cache). */
+  modelFor(chatId?: string | null): string {
+    return this.modelsFor(chatId).primary.model;
+  }
+
   /** The provider that serves this chat: the live one for e-wallet chats, the main one otherwise. */
   providerFor(chatId?: string | null): AirisModel["provider"] {
     return this.modelsFor(chatId).primary.provider;
