@@ -2181,3 +2181,71 @@ export const AttachmentResult = z.object({
   piiFound: z.boolean(),
 });
 export type AttachmentResult = z.infer<typeof AttachmentResult>;
+
+// ---------- data warden node (docs/channels.md) ----------
+/** What kind of content is about to be sent to an AI. Masking works on text; images and files cannot be reliably masked. */
+export const ContentKind = z.enum(["text", "image", "file"]);
+export type ContentKind = z.infer<typeof ContentKind>;
+/** Where the data warden sends content. */
+export const DataWardenRoute = z.enum(["local", "external", "block", "hold_for_human"]);
+export type DataWardenRoute = z.infer<typeof DataWardenRoute>;
+export const BuiltInPattern = z.enum(["nric", "passport", "phone", "email", "card_number", "bank_account", "address", "person_name", "date_of_birth"]);
+export type BuiltInPattern = z.infer<typeof BuiltInPattern>;
+/** One thing to mask in text: a built-in kind, or the client's own regular expression. The replacement is a token such as [NRIC_1] so the answer can be put back. */
+export const MaskingPattern = z
+  .object({
+    id: z.string().regex(/^[a-z][a-z0-9_]{1,31}$/),
+    label: z.string().min(1).max(60),
+    builtIn: BuiltInPattern.optional(),
+    regex: z.string().min(1).max(200).optional(),
+    token: z.string().regex(/^[A-Z][A-Z0-9_]{1,19}$/),
+  })
+  .superRefine((p, ctx) => {
+    if (!p.builtIn && !p.regex) ctx.addIssue({ code: "custom", path: ["builtIn"], message: "Pick a built-in kind or give a pattern" });
+    if (p.builtIn && p.regex) ctx.addIssue({ code: "custom", path: ["regex"], message: "Use either a built-in kind or a pattern, not both" });
+    if (p.regex) {
+      try {
+        new RegExp(p.regex);
+      } catch {
+        ctx.addIssue({ code: "custom", path: ["regex"], message: "That pattern is not valid" });
+      }
+    }
+  });
+export type MaskingPattern = z.infer<typeof MaskingPattern>;
+/** First matching rule wins. Leaving a field out of "when" means any. */
+export const DataWardenRule = z.object({
+  when: z.object({ contentKind: z.array(ContentKind).min(1).optional(), piiFound: z.boolean().optional(), labels: z.array(z.string().min(1).max(40)).max(10).optional() }),
+  send: DataWardenRoute,
+});
+export type DataWardenRule = z.infer<typeof DataWardenRule>;
+/**
+ * The data warden node, placed in a flow where content may go to an AI. It decides where content goes, masks text when masking
+ * is mandatory, and always raises a warning when content that cannot be masked is going to an external provider.
+ * guidancePrompt is plain text the client writes for the local model that finds what else to mask and how to treat the content;
+ * it is never run as code. Client scripts are not accepted in version 1.
+ */
+export const DataWardenConfig = z
+  .object({
+    rules: z.array(DataWardenRule).max(20),
+    defaultRoute: DataWardenRoute,
+    masking: z.object({ mandatory: z.boolean(), patterns: z.array(MaskingPattern).max(30), guidancePrompt: z.string().max(4000).optional() }),
+    /** What to do when masking is mandatory and the content is an image or file bound for an external provider. */
+    onUnmaskable: z.enum(["force_local", "block", "hold_for_human", "warn_and_allow"]),
+    /** Required with warn_and_allow: the client accepts that unmasked content leaves for the external provider. */
+    acknowledgeRisk: z.boolean().optional(),
+  })
+  .superRefine((c, ctx) => {
+    if (c.masking.mandatory && c.masking.patterns.length === 0) ctx.addIssue({ code: "custom", path: ["masking", "patterns"], message: "Mandatory masking needs at least one thing to mask" });
+    if (c.onUnmaskable === "warn_and_allow" && c.acknowledgeRisk !== true) ctx.addIssue({ code: "custom", path: ["acknowledgeRisk"], message: "Confirm that unmasked content may leave for the external provider" });
+  });
+export type DataWardenConfig = z.infer<typeof DataWardenConfig>;
+/** What the data warden decided for one item. Counts only, never the masked values. */
+export const DataWardenDecision = z.object({
+  route: DataWardenRoute,
+  contentKind: ContentKind,
+  masked: z.boolean(),
+  maskedCounts: z.record(z.string(), z.number().int().min(0)),
+  warnings: z.array(z.object({ code: z.enum(["unmaskable_to_external", "pii_found_unmasked", "masking_failed"]), message: z.string() })),
+  reason: z.string(),
+});
+export type DataWardenDecision = z.infer<typeof DataWardenDecision>;

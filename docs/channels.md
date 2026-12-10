@@ -54,6 +54,13 @@ Started 11 Dec 2026 on branch `platform/channels`. The APICTA demo on `main` is 
   - **Result:** the output comes back into the flow as variables and onto the case (`AttachmentResult`), with the confidence and whether personal data was found. Low confidence or a failure hands the item to a person. Every result records which route handled it, and the audit trail keeps it.
   - **Fits the existing farm design:** the data warden sits after Airis, sends attachments and personal data to the farm, and workload management picks a free machine and the model that tested best for that file type. This is not in the repo yet.
 
+- **A data warden node the client can place in a flow** (`DataWardenConfig`). It sits wherever a message, image or file may go to an AI, and decides by the client's rules:
+  - **Where it goes:** the local farm, an external AI provider, blocked, or held for a person. Rules look at the kind of content (text, image, file), whether personal data was found, and labels. The first matching rule wins, and the client sets the default.
+  - **Masking, mandatory or not.** When masking is mandatory, personal data in **text** is replaced with tokens such as `[NRIC_1]` before it leaves, and the tokens are put back in the answer. The client picks built-in kinds (NRIC, passport, phone, email, card, bank account, address, name, date of birth) and adds their own patterns. The client also writes a **guidance prompt** that the local model uses to find anything else to mask and how to treat the content. It is plain text and is never run as code. Client scripts are not accepted in version 1; if ever allowed, they would run only in a sandbox with no network.
+  - **Images and files cannot be reliably masked.** If masking is mandatory and an image or file is headed for an external provider, the data warden **always raises a visible warning**, in the flow editor when the flow is edited and published, and at run time, and it is audited. The client chooses what happens next: send it to the local farm instead (the default), block it, hold it for a person, or allow it after the client has confirmed in writing that unmasked content may leave.
+  - **The audit shows what happened without showing the data:** where each item went, whether it was masked, the counts per kind, and any warning. Masked values and the token map are held securely for a short time only.
+  - The attachment policy above sets the tasks and limits; the data warden is the node that decides the route for each item.
+
 ## Found in the current webhook
 
 `POST /v1/channels/whatsapp/webhook` answers 404 for any number that is not already a customer. A real channel must find or create the customer from the sender. This is the first behaviour to change.

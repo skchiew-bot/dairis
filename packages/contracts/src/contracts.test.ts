@@ -499,3 +499,30 @@ describe("attachment processing policy", () => {
     expect(c.AttachmentResult.safeParse({ attachmentId: "a1", task: "extract_fields", routeUsed: "cloud", status: "done", output: {}, confidence: null, piiFound: false }).success).toBe(false);
   });
 });
+
+describe("data warden node", () => {
+  const nric = { id: "nric", label: "NRIC", builtIn: "nric", token: "NRIC" };
+  const cfg = { rules: [{ when: { contentKind: ["image", "file"] }, send: "local" }], defaultRoute: "external", masking: { mandatory: true, patterns: [nric] }, onUnmaskable: "force_local" };
+  it("accepts a warden that sends files local and masks text", () => {
+    expect(c.DataWardenConfig.safeParse(cfg).success).toBe(true);
+    expect(c.DataWardenConfig.safeParse({ ...cfg, masking: { mandatory: true, patterns: [nric, { id: "policy", label: "Policy No", regex: "POL-\\d{6}", token: "POLICY" }], guidancePrompt: "Also mask any claim reference." } }).success).toBe(true);
+  });
+  it("needs something to mask when masking is mandatory", () => {
+    expect(c.DataWardenConfig.safeParse({ ...cfg, masking: { mandatory: true, patterns: [] } }).success).toBe(false);
+    expect(c.DataWardenConfig.safeParse({ ...cfg, masking: { mandatory: false, patterns: [] } }).success).toBe(true);
+  });
+  it("makes the client confirm before unmasked content may go external", () => {
+    expect(c.DataWardenConfig.safeParse({ ...cfg, onUnmaskable: "warn_and_allow" }).success).toBe(false);
+    expect(c.DataWardenConfig.safeParse({ ...cfg, onUnmaskable: "warn_and_allow", acknowledgeRisk: true }).success).toBe(true);
+  });
+  it("refuses a bad pattern, and a pattern that is both built in and custom", () => {
+    expect(c.MaskingPattern.safeParse({ id: "x1", label: "X", regex: "([", token: "X1" }).success).toBe(false);
+    expect(c.MaskingPattern.safeParse({ id: "x1", label: "X", builtIn: "email", regex: "a+", token: "X1" }).success).toBe(false);
+    expect(c.MaskingPattern.safeParse({ id: "x1", label: "X", token: "X1" }).success).toBe(false);
+  });
+  it("records a decision with a warning and no masked values", () => {
+    const d = { route: "external", contentKind: "image", masked: false, maskedCounts: {}, warnings: [{ code: "unmaskable_to_external", message: "An image cannot be masked and is going to an external provider." }], reason: "Client allows it" };
+    expect(c.DataWardenDecision.safeParse(d).success).toBe(true);
+    expect(c.DataWardenDecision.safeParse({ ...d, warnings: [{ code: "other", message: "x" }] }).success).toBe(false);
+  });
+});
