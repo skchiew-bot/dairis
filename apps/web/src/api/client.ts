@@ -6,6 +6,7 @@ import {
   AgentStatusResponse, AgentView, AirisPanel, ChatActionResponse, ChatDetail, ChatList, CloseChatResponse, DisplaySettings, CheckDraftResponse, OpenCaseResponse, DisplaySettingsUpdate, CaseAction, Health, Journey, Meta,
   ChatTimingSettings, SimulatorQuietResponse, AccountSearchResponse, SimulatorAnotherAccountResponse, RevealResponse, SendMessageResponse, Session, WebhookResponse,
   ApproveRecommendationResponse, CoverageMetrics, EvaluationDetail, EvaluationList, ImprovementsMetrics, MailboxReadResponse, ReviewQueue, ReviewResponse,
+  ActivitySettings, MonitoringOverview, InteractionEffortDetail, PostActivitySignalsResponse, type PostActivitySignals,
   ArticulateResponse, ArticulatorKeepResponse, ArticulatorQuality, SetWaitingResponse, ChatAuditTrail, NextStepDetails,
   DemoUsers, GoldTaxonomy, GoldSourceList, GoldPrefill, GoldCaseList, GoldCaseDetail, GoldWriteResponse, GoldQueue, PlaybookList, PlaybookDetail, PlaybookDraftResponse,
   type GoldCaseSubmission, type ReviewDecision, type PlaybookContent, 
@@ -22,9 +23,10 @@ export type ApiResult<T> =
   | { ok: true; status: number; data: T }
   | { ok: false; status: number; error: string; unavailable: boolean; body?: unknown };
 
-type Opts<S extends z.ZodTypeAny> = { method?: string; body?: unknown; schema: S };
+/** keepalive: the request may outlive the page (page hide). quiet: kept off the API bar (background calls every few seconds). */
+type Opts<S extends z.ZodTypeAny> = { method?: string; body?: unknown; schema: S; keepalive?: boolean; quiet?: boolean };
 
-async function call<S extends z.ZodTypeAny>(path: string, { method = "GET", body, schema }: Opts<S>): Promise<ApiResult<z.infer<S>>> {
+async function call<S extends z.ZodTypeAny>(path: string, { method = "GET", body, schema, keepalive, quiet = false }: Opts<S>): Promise<ApiResult<z.infer<S>>> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers["content-type"] = "application/json";
   const token = getSession()?.token;
@@ -33,14 +35,14 @@ async function call<S extends z.ZodTypeAny>(path: string, { method = "GET", body
   let status = 0;
   let json: unknown;
   try {
-    const res = await fetch(path, { method, headers, credentials: "same-origin", body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(path, { method, headers, credentials: "same-origin", body: body === undefined ? undefined : JSON.stringify(body), ...(keepalive ? { keepalive: true } : {}) });
     status = res.status;
     json = await res.json().catch(() => undefined);
   } catch {
-    recordCall({ method, path: shown, body: "Airis API is not reachable" });
+    if (!quiet) recordCall({ method, path: shown, body: "Airis API is not reachable" });
     return { ok: false, status: 0, error: "The Airis API is not reachable.", unavailable: false };
   }
-  recordCall({ method, path: shown, status, body: shortBody(redact(json)) });
+  if (!quiet) recordCall({ method, path: shown, status, body: shortBody(redact(json)) });
   if (status >= 200 && status < 300) {
     const parsed = schema.safeParse(json);
     if (parsed.success) return { ok: true, status, data: parsed.data };
@@ -177,6 +179,32 @@ export async function downloadWaCsv(kind: "interventions" | "llm-calls" | "servi
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement("a");
     a.href = url; a.download = `whatsapp-cost-${kind}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return { ok: true };
+  } catch { return { ok: false, error: "The Airis API is not reachable." }; }
+}
+
+// ---------- Agent Activity and Agent Monitoring (docs/agent-activity.md) ----------
+/** Focus signals: facts only (which chat, visible, focused, input happened), never text, keys or positions. keepalive lets the last batch leave as the page hides. */
+export const postActivitySignals = (body: PostActivitySignals, keepalive = false) => call("/v1/activity/signals", { method: "POST", body, schema: PostActivitySignalsResponse, keepalive, quiet: true });
+export const getActivitySettings = () => call("/v1/settings/activity", { schema: ActivitySettings, quiet: true });
+export const putActivitySettings = (s: Partial<z.infer<typeof ActivitySettings>>) => call("/v1/settings/activity", { method: "PUT", body: s, schema: ActivitySettings });
+export const getMonitoringOverview = () => call("/v1/monitoring/overview", { schema: MonitoringOverview });
+export const getMonitoringChat = (id: string) => call(`/v1/monitoring/chats/${enc(id)}`, { schema: InteractionEffortDetail });
+
+/** Download Report (CSV): GET /v1/monitoring/report.csv with the session token. The API builds and audits the file; nothing is built here. */
+export async function downloadMonitoringReport(): Promise<{ ok: boolean; error?: string }> {
+  const token = getSession()?.token;
+  const path = "/v1/monitoring/report.csv";
+  try {
+    const res = await fetch(path, { headers: token ? { authorization: `Bearer ${token}` } : {}, credentials: "same-origin" });
+    recordCall({ method: "GET", path, status: res.status, body: "CSV" });
+    if (!res.ok) return { ok: false, error: res.status === 404 || res.status === 501 || res.status === 503 ? "The report is not available yet." : `The report did not download (${res.status}).` };
+    const named = /filename="?([^";]+)"?/i.exec(res.headers.get("content-disposition") ?? "")?.[1];
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = named ?? "agent-monitoring-report.csv";
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     return { ok: true };
