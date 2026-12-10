@@ -33,6 +33,11 @@ handoverContext:
   openTickets:
     - { id: DEMO-103402, title: "SIM · Replacement Delivery (open)" }
   lastConversation: "4 Dec · WhatsApp self-service: checked delivery status, no agent needed"
+# Response validation's accuracy rule (docs/behavioral-intelligence.md 5.6): verified facts this file already states. Never add new prices.
+facts:
+  - "The replacement SIM was dispatched on 3 Dec and is with the courier (DEMO-103402)."
+  - "The customer has waited 5 days for the replacement SIM."
+  - "The lost SIM was reported on 30 Nov; delivery status was checked on 4 Dec."
 journey:
   headline: 3 contacts · 2 channels · 6 days
   contacts:

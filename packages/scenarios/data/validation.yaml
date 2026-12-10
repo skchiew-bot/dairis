@@ -1,0 +1,138 @@
+# Response validation, message optimization and pacing copy (docs/behavioral-intelligence.md 5.3, 5.5, 5.6 and 5.7).
+# Simulated content only. Edit here, not in code. Titles and labels in Title Case; reasons and text in sentence case.
+# Phrase lists are lower case and match whole words after punctuation is removed (apostrophes stay: "i'll").
+
+# The rule set every validation names in its decision log (audit chat.response_validated).
+rule: { id: response_validation, version: 1, label: Response Validation Rules }
+
+# One entry per criterion. reasons.flagged is the default reason; the other keys name the rule that flagged it.
+criteria:
+  relevance:
+    label: Relevance
+    reasons:
+      flagged: This reply shares no topic with the customer’s latest messages or the case.
+  completeness:
+    label: Completeness
+    reasons:
+      flagged: The customer asked something this reply does not answer yet.
+  accuracy:
+    label: Accuracy
+    reasons:
+      flagged: "A figure in this reply does not match the case facts: {figure}."
+  redundancy:
+    label: Redundancy
+    reasons:
+      flagged: This reply repeats a message already sent in this chat.
+  professionalism:
+    label: Professionalism
+    reasons:
+      flagged: The tone is not professional. Keep it calm and respectful.
+  compliance:
+    label: Compliance
+    reasons:
+      flagged: This reply breaks the data or conduct policy.
+      sensitive: Never ask the customer to type a full NRIC, password, PIN or card number in the chat.
+      identifier: This reply contains a full NRIC. Never send personal identifiers in the chat.
+      abuse: This reply uses abusive words.
+      legal: This reply threatens legal action or gives legal advice.
+  unauthorized_commitment:
+    label: Unauthorized Commitment
+    reasons:
+      flagged: This promises an outcome, price or time that is not confirmed.
+  survey_solicitation:
+    label: Survey Solicitation
+    reasons:
+      flagged: Asking the customer for a score, stars or a good rating is not allowed.
+  resolution_contribution:
+    label: Resolution Contribution
+    reasons:
+      flagged: This reply does not move the case on.
+      greeting: This reply is only a greeting. Add the answer or the next step.
+      waiting: This reply is only a waiting note. Add the answer or the next step.
+      nextStep: This reply does not say what happens next.
+
+# Why a criterion is not assessed. It is never shown as a pass.
+notAssessed:
+  noModel: Needs a model check. The configured provider does not judge this, so it is not assessed.
+  unavailable: The model check was unavailable, so only the rules ran.
+
+# Rewrites the rules offer when a block or warning has no model rewrite. A rewrite is sent only when the agent chooses it.
+rewrites:
+  professionalism: I understand this is frustrating. Let me look into it and explain what we can do next.
+  compliance: For your security, I will verify you with a few quick checks instead. There is no need to type your full NRIC, password or PIN here.
+
+phrases:
+  # Survey solicitation: an agent may not ask for a score, stars or a good rating.
+  surveySolicitation:
+    - rate us 5
+    - rate me 5
+    - rate us 10
+    - rate us highly
+    - please rate us
+    - 5 stars
+    - five stars
+    - 5 star
+    - five star
+    - 10 out of 10
+    - 5 out of 5
+    - full marks
+    - good rating
+    - good review
+    - good score
+    - excellent rating
+    - high rating
+    - high score
+    - score us 10
+    - beri 5 bintang
+    - markah penuh
+  # A customer sentence is a question when it ends with "?" or starts with one of these.
+  questionWords: [what, when, where, which, who, why, how, can, could, will, would, is, are, do, does, did, should, berapa, bila, bagaimana, kenapa, mengapa, apa, boleh, adakah]
+  # Questions that a figure answers (a price, a time, a date, an amount).
+  figureQuestions: [how much, how long, how many, when, what time, which day, berapa, bila]
+  # Words that open a direct answer, so a short reply that starts with one is not a fragment.
+  answerWords: [yes, no, yep, sure, done, okay, ok, ya, tidak, tak, sudah, correct, right]
+  # Kept word for word by any recommendation (preservation).
+  conditionWords: [if, unless, within, only if, provided, as long as, before, until, kalau, jika, sekiranya, dalam masa]
+  commitmentPhrases: ["i'll", i will, "we'll", we will, "i've booked", i have booked, "i'm sending", i am sending, "i've sent", i have sent, "i've raised", i have raised, saya akan, kami akan]
+  dateWords: [today, tomorrow, tonight, yesterday, monday, tuesday, wednesday, thursday, friday, saturday, sunday, next week, this week, esok, hari ini, malam ini, minggu depan]
+  # Compliance: an ask for a secret (a verb, then one of the items, in one sentence, not negated).
+  sensitiveVerbs: [send, type, share, give, provide, tell, enter, key in, reply with, write, hantar, beri, taip]
+  sensitiveItems: [full nric, nric number, full ic, ic number, password, pin, otp, tac, cvv, card number, kata laluan, nombor kad]
+  negations: [not, "don't", "do not", never, no need, "won't", tidak, jangan, tak perlu]
+  abuse: [idiot, idiots, stupid, useless, moron, morons, shut up, bodoh]
+  legal: [sue you, legal action against you, see you in court, report you to the police, you should sue, my legal advice, saman awak]
+  # Words that carry no topic (relevance and completeness ignore them).
+  stopWords: [a, an, the, and, or, but, so, of, to, in, on, at, for, from, by, with, about, as, into, over, after, before, than, then, this, that, these, those, it, its, "it's", is, are, was, were, be, been, being, am, do, does, did, have, has, had, will, would, can, could, should, may, might, must, shall, i, "i'm", "i'll", "i've", "i'd", me, my, mine, we, "we'll", "we're", us, our, you, "you're", "you'll", your, yours, he, she, they, them, their, his, her, what, when, where, which, who, why, how, there, here, not, no, yes, all, any, some, every, each, more, most, also, just, only, very, too, again, still, now, up, down, out, off, if, unless, within, much, many, one, two, get, got, go, going, know, like, want, need, ok, okay, please, thanks, thank, hi, hello, dear, saya, awak, anda, kami, kita, dan, atau, untuk, dengan, ini, itu, yang, di, ke, dari, ada, tidak, ya]
+  # Customer-service words that fit any topic, so a reply made only of these is never called irrelevant.
+  serviceWords: [help, helping, assist, sorry, apologise, apologize, understand, frustrating, patience, waiting, wait, moment, minute, minutes, second, seconds, shortly, soon, update, updates, back, reply, message, chat, team, details, detail, information, account, issue, problem, request, case, ticket, confirm, confirmed, check, checking, look, looking, explain, exactly, agree, promise, charge, charged, charges, bill, pay, payment, price, cost, fee, service, customer, contact, call, today, tomorrow, time, sure, glad, happy, welcome, great, fine, right, next, step, steps, thing, things, everything, anything, something, way, let, make, made, sort, fix, fixed, done, see, tell, said, say, new, quick, few, take, care, day, best, number]
+
+# Pacing copy (5.3 and 5.5).
+pacing:
+  # Why an agent sends during the cooldown. Labels in Title Case.
+  overrideReasons:
+    correction: Correction
+    urgent_safety: Urgent Safety
+    customer_requested: Customer Requested
+    essential_information: Essential Information
+  # The 409 burst_settling message. {count} messages, {seconds} until settled.
+  burstSettling: "The customer is still explaining: {count} messages so far. Read them all first. Send is fine in {seconds} seconds, or send now."
+
+# Message optimization (5.7, recommend mode). Nothing is held: Airis advises and the agent decides.
+optimization:
+  followUpSec: 20
+  fragmentMaxWords: 6
+  advice:
+    greeting_only:
+      title: Greeting Only
+      text: This reply is only a greeting, so the customer gets a message with no answer. Send one reply with the answer, or keep writing.
+    waiting_note:
+      title: Waiting Note
+      text: A waiting note costs a message and tells the customer nothing new. Send the answer as one reply, or keep writing.
+    fragment:
+      title: Short Fragment
+      text: This reads like part of a reply. Keep writing so the customer gets one complete message.
+    follow_up:
+      title: Quick Follow-Up
+      text: "You sent a message {seconds} seconds ago and the customer has not replied yet. Put everything in one reply, or keep writing."
+  # When the only recommendation would drop a figure, date, condition or commitment.
+  keepWriting: Airis cannot offer one reply without dropping something you wrote, so keep writing.

@@ -29,6 +29,14 @@ actions:
   chat.hold_cancelled: { decision: Held Reply Edited, outcome: Agent took the reply back to edit it, tone: info }
   chat.greeting_warned: { decision: Greeting Only, outcome: Not sent. Airis asked for the answer, tone: warn }
   chat.greeting_blocked: { decision: Greeting Only, outcome: Not sent. Greeting-only replies are blocked, tone: warn }
+  # docs/behavioral-intelligence.md 5.3 to 5.7. chat.response_validated is the AI decision log; it is not listed (it has its own view).
+  chat.send_pause_exception: { decision: Sent During Cooldown, outcome: Essential content went out at once, tone: info }
+  chat.send_pause_override: { decision: Cooldown Overridden, outcome: Agent sent with a reason, tone: warn }
+  chat.burst_guard_warned: { decision: Customer Still Explaining, outcome: Not sent. Airis asked the agent to read on, tone: warn }
+  chat.burst_guard_overridden: { decision: Sent During Burst, outcome: Agent chose to send now, tone: info }
+  chat.validation_acknowledged: { decision: Warnings Acknowledged, outcome: Agent sent after reading the warnings, tone: warn }
+  chat.optimization_advised: { decision: Optimization Advice, outcome: Not sent. Airis suggested one complete reply, tone: info }
+  chat.optimization_decided: { decision: Advice Decision, outcome: Agent chose how to send, tone: info }
   chat.field_revealed: { decision: Field Revealed, outcome: Shown for 3 seconds, tone: info }
   chat.reveal_denied: { decision: Reveal Refused, outcome: Identity not verified yet, tone: stop }
   airis.verified: { decision: Identity Verified, outcome: Customer passed the check, tone: ok }

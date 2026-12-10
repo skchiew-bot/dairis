@@ -223,6 +223,8 @@ export function liveScenario(live: Pick<LiveFile, "brand">, p: LivePersona, i: L
     closeLabel: live.brand.closeLabels.resolved,
     handoverSummary: p.handoverSummary,
     handoverContext: { openTickets: [], lastConversation: p.lastConversation },
+    // Response validation's accuracy rule reads the persona's own facts (the API adds its KB articles).
+    facts: [...p.facts],
     queue: live.brand.team,
     journey: { headline: "No earlier contacts", contacts: [{ date: "Today", channel: "WhatsApp", summary: p.label }] },
     caseCheck: p.caseCheck,

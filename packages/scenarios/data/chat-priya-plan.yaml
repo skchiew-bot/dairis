@@ -35,6 +35,11 @@ handoverSummary: |-
 handoverContext:
   openTickets: []
   lastConversation: "No earlier contact in the last 90 days"
+# Response validation's accuracy rule (docs/behavioral-intelligence.md 5.6): verified facts this file already states. Never add new prices.
+facts:
+  - "Postpaid 69 has 40 GB of data."
+  - "Postpaid 89 gives 80 GB instead of 40 GB, plus 5 GB of roaming data each month."
+  - "Postpaid 89 costs RM 20 more a month than Postpaid 69."
 journey:
   headline: 1 contact · 1 channel · Today
   contacts:

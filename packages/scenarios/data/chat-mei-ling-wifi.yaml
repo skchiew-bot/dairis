@@ -50,6 +50,12 @@ handoverContext:
   openTickets:
     - { id: DEMO-103655, title: "Broadband · Intermittent Connection (disputed)" }
   lastConversation: "5 Dec · Facebook comment: public complaint about the WiFi, redirected to WhatsApp"
+# Response validation's accuracy rule (docs/behavioral-intelligence.md 5.6): verified facts this file already states. Never add new prices.
+facts:
+  - "A technician is booked for tomorrow, 10 am to 12 pm."
+  - "The WiFi drops around 8 pm every evening; the router was already restarted."
+  - "DEMO-103655 was closed as Resolved on 1 Dec; the survey reply of 2 Dec scored 1 of 5."
+  - "The email of 3 Dec was not answered; the Facebook comment was on 5 Dec."
 journey:
   headline: 5 contacts · 4 channels · 6 days
   contacts:
