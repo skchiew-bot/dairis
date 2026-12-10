@@ -42,7 +42,7 @@ export function buildAssistContent(ctx: AppContext, chat: ChatRow, trigger: Assi
   }
   const cls = classify(ctx, chat, stateOf(chat), findScenario(ctx, chat)?.handoverSummary ?? "");
   const top = topGoldCase(ctx, chat, cls, now);
-  const pb = cls ? playbookFor(ctx, cls.scenarioId, teamOf(ctx, chat)) : undefined;
+  const pb = cls ? playbookFor(ctx, cls.scenarioId, teamOf(ctx, chat), now) : undefined;
   const scenarioId = cls?.scenarioId ?? (top ? (top.info.live!.content.scenarioId as string) : null);
   const art = scenarioId ? scenarioArticle(ctx, scenarioId) : null;
   const handling = top

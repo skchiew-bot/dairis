@@ -58,6 +58,7 @@ export function demoChatView(ctx: AppContext, chatId: string, now: Date = new Da
       customerQuiet: detail.customerQuiet,
     },
     transcript,
+    effort: { ...v.interaction, timeline: v.sessions, waits: v.waits },
     emailSubject: channelRules(chat.channel).subjectLine ? (scenarioOf(ctx, chat)?.email?.subject ?? null) : null,
   });
 }

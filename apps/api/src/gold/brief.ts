@@ -87,11 +87,18 @@ export function classify(ctx: AppContext, chat: ChatRow, state: ChatState, hando
   return byIntent ? { categoryId: byIntent.category.id, scenarioId: byIntent.scenario.id, label: byIntent.scenario.classification, basis: null } : null;
 }
 
-/** The playbook for a scenario: newest approved, not suspended, with the team in scope. */
-export function playbookFor(ctx: AppContext, scenarioId: string, team: string | undefined): PbInfo | undefined {
+/**
+ * The playbook for a scenario: newest approved, not suspended, with the team in scope, and built on at least one current Gold Case.
+ * When every case it cites is past its review date, the playbook is outdated too and is not recommended (5.9).
+ */
+export function playbookFor(ctx: AppContext, scenarioId: string, team: string | undefined, now = new Date()): PbInfo | undefined {
   if (!team) return undefined;
+  const current = (p: PbInfo) => {
+    const ids = ((p.live!.content as Content).goldCaseIds ?? []) as string[];
+    return ids.length === 0 || ids.some((id) => { const g = goldInfo(ctx, id); return !!g && isCurrentGold(ctx, g, now); });
+  };
   return allPlaybooks(ctx)
-    .filter((p) => p.live && !p.suspendedReason && (p.live.content as Content).scenarioId === scenarioId && (p.live.content as Content).teamScope.includes(team))
+    .filter((p) => p.live && !p.suspendedReason && (p.live.content as Content).scenarioId === scenarioId && (p.live.content as Content).teamScope.includes(team) && current(p))
     .sort((a, b) => (b.live!.decidedAt ?? "").localeCompare(a.live!.decidedAt ?? "") || b.header.id.localeCompare(a.header.id))[0];
 }
 
@@ -249,7 +256,7 @@ export function buildBrief(ctx: AppContext, chat: ChatRow, state: ChatState, opt
   const cls = classify(ctx, chat, state, opts.handoverText);
   const team = teamOf(ctx, chat);
   const scenario = cls ? categories(ctx).flatMap((c) => c.scenarios).find((s) => s.id === cls.scenarioId) : undefined;
-  const pb = cls ? playbookFor(ctx, cls.scenarioId, team) : undefined;
+  const pb = cls ? playbookFor(ctx, cls.scenarioId, team, now) : undefined;
   let playbook: AgentBrief["playbook"] = null;
   let playbookDone: string[] = [];
   let next: AgentBrief["next"] = opts.airisNext ? { text: opts.airisNext, source: "airis" } : null;
@@ -331,7 +338,7 @@ export function assistGoldCase(ctx: AppContext, chat: ChatRow, goldCaseId: strin
   const c = g.live!.content;
   const state = stateOf(chat);
   const cls = classify(ctx, chat, state, handoverText);
-  const pb = cls ? playbookFor(ctx, cls.scenarioId, team) : undefined;
+  const pb = cls ? playbookFor(ctx, cls.scenarioId, team, now) : undefined;
   const scenarioArticle = (id: string) => categories(ctx).flatMap((x) => x.scenarios).find((s) => s.id === id)?.articleId;
   const article = articleRef(ctx, (pb?.live ? scenarioArticle((pb.live.content as Content).scenarioId) : null) ?? scenarioArticle(c.scenarioId));
   const lab = labels(ctx, c.categoryId, c.scenarioId);

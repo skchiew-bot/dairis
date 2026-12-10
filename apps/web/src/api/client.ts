@@ -187,7 +187,9 @@ export const listWaServiceMessages = (q: Record<string, string | number | undefi
 
 // ---------- Behavioural intelligence, wave 2 (docs/behavioral-intelligence.md sections 5.3 to 5.9) ----------
 // Imported here, beside the calls that use them, so this block merges cleanly with other changes to the import list above.
-import { AssistFeedbackResponse, PacingSettings, ValidationGovernance, WhatsAppRateSettings, type AssistFeedback } from "@dairis/contracts";
+import { AssistFeedbackResponse, PacingSettings, SettingsHistory, ValidationGovernance, WhatsAppRateSettings, type AssistFeedback } from "@dairis/contracts";
+/** Settings history: the last 100 changes, newest first, with who made them and the value before and after. Any signed-in person may read it. */
+export const getSettingsHistory = () => call("/v1/settings/history", { schema: SettingsHistory });
 /** 5.3 Conversation Pacing. Reading is open to any signed-in person; a change needs settings.manage (403 otherwise). */
 export const getPacingSettings = () => call("/v1/settings/pacing", { schema: PacingSettings });
 export const putPacingSettings = (s: Partial<z.infer<typeof PacingSettings>>) => call("/v1/settings/pacing", { method: "PUT", body: s, schema: PacingSettings });
@@ -226,7 +228,6 @@ export const putActivitySettings = (s: Partial<z.infer<typeof ActivitySettings>>
 export const getMonitoringOverview = () => call("/v1/monitoring/overview", { schema: MonitoringOverview });
 export const getMonitoringChat = (id: string) => call(`/v1/monitoring/chats/${enc(id)}`, { schema: InteractionEffortDetail });
 /** Background refresh (every few seconds on the Demo Control Center): kept off the API bar. */
-export const getMonitoringChatQuiet = (id: string) => call(`/v1/monitoring/chats/${enc(id)}`, { schema: InteractionEffortDetail, quiet: true });
 
 // ---------- Demo Control Center (docs/behavioral-intelligence.md section 8). Simulator only, needs demo.control. ----------
 export const getDemoScenarioSets = () => call("/v1/demo/scenario-sets", { schema: DemoScenarioSets });

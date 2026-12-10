@@ -98,6 +98,7 @@ describe("Gold Case relevance and review dates", () => {
     expect(brief(new Date("2026-12-10T00:00:00Z")).goldCase?.id).toBe("GC-012");
     const later = brief(new Date("2027-06-01T00:00:00Z"));
     expect(later.goldCase).toBeNull();
-    expect(later.playbook).toMatchObject({ playbookId: "PB-021", goldCaseCount: 0 });
+    // PB-021 cites only cases now past review, so it is outdated too and not recommended.
+    expect(later.playbook).toBeNull();
   });
 });

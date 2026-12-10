@@ -3,6 +3,7 @@ import { schema } from "@dairis/db";
 import { SettingsHistory } from "@dairis/contracts";
 import type { AppContext } from "../context.js";
 import { writeAudit } from "./index.js";
+import { nameOf } from "../gold/people.js";
 
 /**
  * Configuration management (docs/behavioral-intelligence.md section 10). Every settings change is one audit row
@@ -66,6 +67,7 @@ export function settingsHistory(ctx: AppContext): SettingsHistory {
         id: r.id,
         at: r.at,
         actor: r.actor,
+        actorName: nameOf(ctx, r.actor),
         area: isNew ? (p.area as string) : legacy.area,
         before: scrub(isNew ? p.before : { [legacy.key]: p.from }),
         after: scrub(isNew ? p.after : { [legacy.key]: p.to }),

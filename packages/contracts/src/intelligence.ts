@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { InteractionChannel, PendingParty, StruggleCause, StruggleLevel } from "./activity";
+import { InteractionChannel, InteractionEffortDetail, PendingParty, StruggleCause, StruggleLevel } from "./activity";
 
 // =====================================================================================
 // Behavioural intelligence, wave 2 (docs/behavioral-intelligence.md): pacing exceptions, pending party,
@@ -239,7 +239,8 @@ export const TraceItem = z.object({
 export const Trace = z.object({ correlationId: z.string(), items: z.array(TraceItem) });
 export type Trace = z.infer<typeof Trace>;
 
-export const SettingsChange = z.object({ id: z.string(), at: z.string(), actor: z.string(), area: z.string(), before: z.unknown(), after: z.unknown(), correlationId: z.string().nullable() });
+/** actorName: the person's display name ("Rina K."), or the actor id when it names no person. */
+export const SettingsChange = z.object({ id: z.string(), at: z.string(), actor: z.string(), actorName: z.string().default(""), area: z.string(), before: z.unknown(), after: z.unknown(), correlationId: z.string().nullable() });
 /** GET /v1/settings/history: newest first, at most 100. */
 export const SettingsHistory = z.object({ changes: z.array(SettingsChange) });
 export type SettingsHistory = z.infer<typeof SettingsHistory>;
@@ -372,5 +373,10 @@ export const DemoChatView = z.object({
   transcript: z.array(DemoTranscriptLine),
   /** Email chats: the subject of the customer's first email. Null on other channels. */
   emailSubject: z.string().nullable(),
+  /**
+   * The chat's Effort to Resolution with its focus timeline and waits, as GET /v1/monitoring/chats/{id} gives it. Served here so a
+   * presenter sees it for every Simulator chat, queued ones included, without widening an agent's own Monitoring scope.
+   */
+  effort: InteractionEffortDetail,
 });
 export type DemoChatView = z.infer<typeof DemoChatView>;

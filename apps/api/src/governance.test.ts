@@ -343,6 +343,7 @@ describe("configuration management", () => {
       ["chat-timing", { agentWaitAlertMin: 2 }, { agentWaitAlertMin: 1 }, "rina"],
     ]);
     expect(history.changes[2].correlationId).toBe(timing);
+    expect(history.changes[0].actorName).toBe("Rina K.");
   });
 
   it("keeps at most 100 changes, never a secret, and reads rows written before the change of shape", async () => {

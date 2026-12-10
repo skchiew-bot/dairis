@@ -9,6 +9,7 @@ import { Button, Card, Toggle } from "../../ui";
 import { ReplyConsolidation } from "./ReplyConsolidation";
 import { AgentActivity } from "./AgentActivity";
 import { IntelligenceSettings } from "./IntelligenceSettings";
+import { SettingsHistoryCard } from "./SettingsHistory";
 
 type NumberKey = "firstReminderAfterMin" | "reminderCount" | "betweenRemindersMin" | "closeAfterFinalMin" | "agentWaitAlertMin" | "sendPauseSec";
 const FIELDS: { key: NumberKey; label: string; hint: string; step: number; min: number; max: number }[] = [
@@ -101,6 +102,7 @@ export function Settings() {
           <AgentActivity readOnly={readOnly} />
           <ReplyConsolidation readOnly={readOnly} />
           <IntelligenceSettings readOnly={readOnly} />
+          <SettingsHistoryCard />
         </div>
       </main>
     </div>

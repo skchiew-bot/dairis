@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { ApiBar, AppHeader, Avatar, Banner, Button, Card, FieldValue, StatusPill, Tabs, Toggle, useDisplaySettings, type Tone } from "./index";
+import { useSession } from "../api/session";
+import { canManageSettings } from "../api/permissions";
 
 const tones: { tone: Tone; label: string }[] = [
   { tone: "ok", label: "On Track" }, { tone: "watch", label: "Watch" }, { tone: "alert", label: "Alert" },
@@ -9,6 +11,8 @@ const tones: { tone: Tone; label: string }[] = [
 export function UiKit() {
   const [tab, setTab] = useState("one");
   const { blinkEnabled, setBlinkEnabled } = useDisplaySettings();
+  // Blinking is an administrator display setting: only settings.manage may change it (the API refuses anyone else).
+  const readOnly = !canManageSettings(useSession());
   return (
     <div style={{ background: "var(--grey-100)", minHeight: "100vh" }}>
       <AppHeader><Avatar initials="CH" /></AppHeader>
@@ -31,7 +35,7 @@ export function UiKit() {
           <p style={{ margin: 0, color: "var(--ink-muted)", fontSize: 13 }}>Selected tab · {tab.charAt(0).toUpperCase() + tab.slice(1)}</p>
         </Card>
         <Card title="Display Settings">
-          <Toggle label="Blinking Alerts" checked={blinkEnabled} onChange={setBlinkEnabled} />
+          <Toggle label="Blinking Alerts" checked={blinkEnabled} disabled={readOnly} onChange={setBlinkEnabled} />
           <p style={{ margin: 0, color: "var(--ink-muted)", fontSize: 13 }}>Only very critical or priority items blink · Administrator setting</p>
         </Card>
         <Card title="Masked Fields">

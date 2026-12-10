@@ -351,6 +351,17 @@ describe("Demo Control Center: chat view and the Email Pulse Check", () => {
     expect((await get("/v1/demo/chats/C-9999")).statusCode).toBe(404);
   });
 
+  it("gives the presenter the effort of a queued chat, which the agent's own Monitoring scope does not show", async () => {
+    await start("whatsapp");
+    // Nobody is Available: the customer waits in the queue with no agent.
+    await customerSays("nadia-roaming", "whatsapp", "C-1101", "Hi", "sim-C-1101-0-0");
+    expect(app.ctx.db.select().from(schema.chats).where(eq(schema.chats.id, "C-1101")).get()?.agentId).toBeNull();
+    const v = DemoChatView.parse((await get("/v1/demo/chats/C-1101")).json());
+    expect(v.effort).toMatchObject({ chatId: "C-1101", agentId: null });
+    expect(v.effort.waits.some((w) => w.party === "queue")).toBe(true);
+    expect((await get("/v1/monitoring/chats/C-1101")).statusCode).toBe(403);
+  });
+
   it("skips the Pulse Check step on Email and gives the email subject", async () => {
     await start("email");
     await available();

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AirisPanel, ApiHealthReport, ChatList, DemoChatView, DemoEvent, DemoRunState, DemoScenarioSets, DemoSetId, Event, InteractionEffortDetail, Trace } from "@dairis/contracts";
 import type { z } from "zod";
-import { getAirisPanelQuiet, getApiHealth, getDemoChat, getDemoEvents, getDemoRun, getDemoScenarioSets, getMonitoringChatQuiet, getTrace, listChatsQuiet, sendDemoCustomerMessage, startDemoRun } from "../../api/client";
+import { getAirisPanelQuiet, getApiHealth, getDemoChat, getDemoEvents, getDemoRun, getDemoScenarioSets, getTrace, listChatsQuiet, sendDemoCustomerMessage, startDemoRun } from "../../api/client";
 import { idle, settle, type Loadable } from "../shared/load";
 import { mergeEvents, pickChat } from "./demoView";
 
@@ -64,10 +64,12 @@ export function useDemoControl() {
       setEffort(idle());
       return;
     }
-    const [v, p, e] = await Promise.all([getDemoChat(id), getAirisPanelQuiet(id), getMonitoringChatQuiet(id)]);
+    // The effort comes with the demo chat view (demo.control), so a queued chat's effort shows too.
+    const [v, p] = await Promise.all([getDemoChat(id), getAirisPanelQuiet(id)]);
     if (chosen.current !== id) return;
     setView((prev) => settle(v, prev.data?.state.chatId === id ? prev : idle()));
     setPanel((prev) => settle(p, prev.data?.chatId === id ? prev : idle()));
+    const e = v.ok ? { ok: true as const, data: v.data.effort } : v;
     setEffort((prev) => settle(e, prev.data?.chatId === id ? prev : idle()));
   }, []);
 
