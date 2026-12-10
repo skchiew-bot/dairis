@@ -1987,3 +1987,71 @@ export type AuditTrailRow = z.infer<typeof AuditTrailRow>;
 /** GET /v1/chats/{id}/audit: newest first, at most 60 rows. Reading it writes no audit row. */
 export const ChatAuditTrail = z.object({ chatId: z.string(), rows: z.array(AuditTrailRow).max(60) });
 export type ChatAuditTrail = z.infer<typeof ChatAuditTrail>;
+
+// ---------- channel accounts and the common inbound message (docs/channels.md) ----------
+/** What a channel account connects: a WhatsApp number, a mailbox, a web form or a live chat widget. Social comes later. */
+export const ChannelAccountType = z.enum(["whatsapp", "email", "web_form", "live_chat"]);
+export type ChannelAccountType = z.infer<typeof ChannelAccountType>;
+/** Which adapter handles a WhatsApp account. "simulator" is the demo; "meta_cloud" is Meta direct; "ada" is the BSP ADA (needs its API docs). */
+export const WhatsAppProvider = z.enum(["simulator", "meta_cloud", "ada"]);
+export type WhatsAppProvider = z.infer<typeof WhatsAppProvider>;
+/** One field of a web form. Each field is saved as data on the ticket, so the agent sees a tidy case, not an email blob. */
+export const WebFormField = z.object({ key: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/), label: z.string().min(1).max(80), required: z.boolean(), kind: z.enum(["text", "long_text", "email", "phone", "choice"]), choices: z.array(z.string().min(1).max(80)).max(20).optional() });
+export type WebFormField = z.infer<typeof WebFormField>;
+/**
+ * A configured channel account. Secrets (tokens, passwords) are never part of this shape: they live in `.env`
+ * or the secret store and are referenced by `secretRef`. Each inbound message carries its account id, and each
+ * reply leaves through the same account.
+ */
+export const ChannelAccount = z
+  .object({
+    id: z.string().regex(/^[a-z][a-z0-9_-]{1,39}$/),
+    type: ChannelAccountType,
+    label: z.string().min(1).max(80),
+    enabled: z.boolean(),
+    /** The queue chats from this account land in. */
+    queue: z.string().min(1).max(60),
+    /** whatsapp only. */
+    provider: WhatsAppProvider.optional(),
+    /** whatsapp: the business number in digits. email: the mailbox address. */
+    address: z.string().min(3).max(200).optional(),
+    /** Name of the secret that holds this account's credentials. Never the secret itself. */
+    secretRef: z.string().min(1).max(80).optional(),
+    /** email only: how the mailbox is read and sent from. */
+    mailbox: z.object({ imapHost: z.string().min(1), imapPort: z.number().int().min(1).max(65535), smtpHost: z.string().min(1), smtpPort: z.number().int().min(1).max(65535) }).optional(),
+    /** web_form only: the fields the form collects. The form posts straight into Daisy and creates the chat. */
+    fields: z.array(WebFormField).min(1).max(30).optional(),
+  })
+  .superRefine((a, ctx) => {
+    const need = (ok: boolean, path: string, message: string) => ok || ctx.addIssue({ code: "custom", path: [path], message });
+    if (a.type === "whatsapp") {
+      need(!!a.provider, "provider", "A WhatsApp account needs a provider");
+      need(!!a.address, "address", "A WhatsApp account needs its number");
+    }
+    if (a.type === "email") {
+      need(!!a.address, "address", "An email account needs its mailbox address");
+      need(!!a.mailbox, "mailbox", "An email account needs its mailbox settings");
+    }
+    if (a.type === "web_form") need(!!a.fields?.length, "fields", "A web form needs at least one field");
+  });
+export type ChannelAccount = z.infer<typeof ChannelAccount>;
+/**
+ * The one shape every channel turns an inbound message into. The workbench and Airis only ever see this.
+ * `sender.address` is the phone digits, the email address or the form's contact field; the customer is
+ * found or created from it, so an unknown sender opens a new customer instead of being refused.
+ */
+export const InboundMessage = z.object({
+  accountId: z.string(),
+  channel: ChannelAccountType,
+  /** The provider's own message id, used to drop duplicates. */
+  externalId: z.string().min(1),
+  receivedAt: z.string(),
+  sender: z.object({ address: z.string().min(1), name: z.string().optional() }),
+  text: z.string().max(10000),
+  /** email: the Message-ID and In-Reply-To headers, so replies stay in one thread. */
+  thread: z.object({ messageId: z.string(), inReplyTo: z.string().optional() }).optional(),
+  /** web_form: each answer by field key. */
+  fields: z.record(z.string(), z.string()).optional(),
+  attachments: z.array(z.object({ name: z.string(), mime: z.string(), bytes: z.number().int().min(0) })).max(20).optional(),
+});
+export type InboundMessage = z.infer<typeof InboundMessage>;

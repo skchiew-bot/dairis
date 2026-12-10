@@ -410,3 +410,25 @@ describe("Articulator AI contracts (docs/articulator.md section 3)", () => {
     expect(c.ReaderProfile.safeParse({ ...ok, words: { ...ok.words, level: "expert" } }).success).toBe(false);
   });
 });
+
+describe("channel accounts and the common inbound message", () => {
+  const wa = { id: "wa-main", type: "whatsapp", label: "Main Number", enabled: true, queue: "care", provider: "ada", address: "60100000001" };
+  it("accepts a valid WhatsApp, email and web form account", () => {
+    expect(c.ChannelAccount.safeParse(wa).success).toBe(true);
+    expect(c.ChannelAccount.safeParse({ id: "mail-care", type: "email", label: "Care Mailbox", enabled: true, queue: "care", address: "care@example.test", mailbox: { imapHost: "imap.example.test", imapPort: 993, smtpHost: "smtp.example.test", smtpPort: 587 } }).success).toBe(true);
+    expect(c.ChannelAccount.safeParse({ id: "form-claims", type: "web_form", label: "Claims Form", enabled: true, queue: "claims", fields: [{ key: "policy_no", label: "Policy Number", required: true, kind: "text" }] }).success).toBe(true);
+  });
+  it("refuses an account missing what its type needs", () => {
+    expect(c.ChannelAccount.safeParse({ ...wa, provider: undefined }).success).toBe(false);
+    expect(c.ChannelAccount.safeParse({ ...wa, type: "email", provider: undefined, address: "care@example.test" }).success).toBe(false);
+    expect(c.ChannelAccount.safeParse({ id: "form-x", type: "web_form", label: "X", enabled: true, queue: "care" }).success).toBe(false);
+  });
+  it("has no place for a secret on an account", () => {
+    const parsed = c.ChannelAccount.parse({ ...wa, token: "should-not-survive" });
+    expect(parsed).not.toHaveProperty("token");
+  });
+  it("accepts an inbound message from a sender the system has never seen", () => {
+    const m = c.InboundMessage.parse({ accountId: "wa-main", channel: "whatsapp", externalId: "wamid.1", receivedAt: "2026-12-11T01:00:00.000Z", sender: { address: "60100000999" }, text: "Hello" });
+    expect(m.sender.name).toBeUndefined();
+  });
+});
