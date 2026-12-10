@@ -69,7 +69,7 @@ export function useDemoControl() {
     if (chosen.current !== id) return;
     setView((prev) => settle(v, prev.data?.state.chatId === id ? prev : idle()));
     setPanel((prev) => settle(p, prev.data?.chatId === id ? prev : idle()));
-    const e = v.ok ? { ok: true as const, data: v.data.effort } : v;
+    const e = v.ok ? { ok: true as const, status: v.status, data: v.data.effort } : v;
     setEffort((prev) => settle(e, prev.data?.chatId === id ? prev : idle()));
   }, []);
 
