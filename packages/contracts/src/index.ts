@@ -2081,8 +2081,11 @@ export function contactProblem(channel: string, address: string): string | null 
   if (kind === "phone") return /^\+?[0-9][0-9 \-]{6,18}$/.test(address) ? null : "Enter a valid phone number";
   return address.trim().length >= 2 ? null : "Enter your contact id for that channel";
 }
+/** Channels that ring the customer. They can be offered as a reply channel but never for notifications, which are messages only. */
+export const VOICE_REPLY_CHANNELS: readonly string[] = ["voice_call"];
 /** One way the customer wants to be notified (case received, update, resolved, survey). It can differ from the reply channel and can be several. */
 export const NotifyPreference = z.object({ channel: ReplyChannel, address: z.string().min(2).max(200) }).superRefine((n, ctx) => {
+  if (VOICE_REPLY_CHANNELS.includes(n.channel)) ctx.addIssue({ code: "custom", path: ["channel"], message: "Notifications are sent as messages, not calls" });
   const problem = contactProblem(n.channel, n.address);
   if (problem) ctx.addIssue({ code: "custom", path: ["address"], message: problem });
 });

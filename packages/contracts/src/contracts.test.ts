@@ -446,6 +446,8 @@ describe("channel accounts and the common inbound message", () => {
     expect(c.WebFormSubmission.safeParse(ok).success).toBe(true);
     expect(c.WebFormSubmission.safeParse({ ...base }).success).toBe(false);
     expect(c.WebFormSubmission.safeParse({ ...base, notifyVia: [] }).success).toBe(false);
+    expect(c.WebFormSubmission.safeParse({ ...base, notifyVia: [{ channel: "sms", address: "+60 10-000 0123" }, { channel: "whatsapp", address: "+60 10-000 0123" }] }).success).toBe(true);
+    expect(c.WebFormSubmission.safeParse({ ...base, notifyVia: [{ channel: "voice_call", address: "+60 10-000 0123" }] }).success).toBe(false);
     expect(c.WebFormSubmission.safeParse({ ...base, notifyVia: [{ channel: "email", address: "nope" }] }).success).toBe(false);
     expect(c.WebFormSubmission.safeParse({ ...base, notifyVia: Array(5).fill({ channel: "sms", address: "+60 10-000 0123" }) }).success).toBe(false);
     expect(c.ChannelAccount.safeParse({ id: "form-n", type: "web_form", label: "N", enabled: true, queue: "care", fields: [{ key: "q", label: "Question", required: true, kind: "text" }], replyChannels: ["whatsapp"], notifyChannels: ["email", "sms"] }).success).toBe(true);
