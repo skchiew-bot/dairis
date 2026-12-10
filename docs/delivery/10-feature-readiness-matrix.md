@@ -70,10 +70,12 @@ Channels: E = Email, L = Live Chat, W = WhatsApp. Test files are under `apps/api
 | Scenario sets A to D | Complete (API) | `demo-control.test.ts`, `packages/scenarios/src/demoSets.test.ts` | |
 | Demo Control Center | Complete (API) | `demo-control.test.ts`, `apps/web/src/screens/demo/demoView.test.ts` | 401, 403 (no `demo.control`, or a Live session) and 400 tested on every route. |
 | Correlation ids | Complete | `governance.test.ts`, `apps/simulator/src/correlation.test.ts`, `apps/web/src/api/client.test.ts` | |
-| RBAC | Complete | `governance.test.ts`, settings specs as Rina K. | |
+| RBAC | Complete | `governance.test.ts`, `security.test.ts`, settings specs as Rina K. | Every settings change is 403 for an Agent and a QA Reviewer, audited `access.denied`. About 55 routes still answer without a session, on Simulator chats only; pinned as an exact list (see `09-test-evidence.md`). |
 | Settings history | Complete (API) | `governance.test.ts`, `apps/web/src/screens/settings/historyView.test.ts` | Settings History card on the Settings screen (last 20 changes, who, before and after). Any signed-in person can read it; only a Team Lead can change settings. |
 | Latency and AI cost monitoring | Complete (API) | `governance.test.ts` | |
-| Privacy: masked fields, fictional data | Complete | `airis/engine.test.ts`, `inquiries.test.ts`, `governance.test.ts`, `packages/scenarios` validation | Reveal: one field, 3 seconds, 403 before verification, audited. |
+| Privacy: masked fields, fictional data | Complete | `airis/engine.test.ts`, `inquiries.test.ts`, `governance.test.ts`, `security.test.ts`, `packages/scenarios` validation | Reveal: signed-in person only, one field, 3 seconds, 403 before verification, audited with the person who saw it. Gap: the simulator's Live routes return a fictional customer's full phone and name without a session (the simulator posts as that customer). |
+| Error recovery | Complete (API) | `failure-recovery.test.ts` | Model time-out, 500 or throw; duplicate webhooks; restart; event stream reconnect; plain 500s; a refused send changes nothing. |
+| Security tests | Complete (API) | `security.test.ts` | Route sweep, settings 403, reveal rules, keys never leaked, Live Production 403, append-only tables, hostile input, two worlds. |
 | Offline (Mock provider) | Complete | `05-offline.spec.ts` | Every browser spec blocks outside requests. |
 | Live Daisy, Meta WhatsApp, ticketing | Not Connected | - | Forbidden until approved. |
 | Social messaging | Not Done | - | Out of scope (Q1 2027). |

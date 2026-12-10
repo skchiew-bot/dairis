@@ -1,0 +1,89 @@
+# 09 · Test Evidence
+
+What was tested, how, and the results of the final run. The brief's rule applies: a feature counts as complete only when it runs
+through the real API and leaves audit evidence. Most tests below check both: the response, and the `audit_events` (or `ai_usage`,
+`reply_interventions`) rows it wrote.
+
+## 1. Final Run
+
+Branch `claude/quirky-brown-a188wd`. All runs use the Mock provider, with outside network requests blocked.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Types | `pnpm typecheck` | Clean |
+| Unit, API and integration | `pnpm test` (Vitest) | E2E_PENDING_UNIT |
+| Browser (end to end) | `pnpm e2e` (Playwright, Chromium) | E2E_PENDING_E2E |
+
+A failing test was always fixed, never skipped. No test in the suite is skipped or marked as expected to fail.
+
+## 2. Test Types in the Brief
+
+| Brief's test type | Where | What it proves |
+| --- | --- | --- |
+| Unit | `apps/web/src/**/*.test.ts`, `packages/*/src/*.test.ts`, `apps/api/src/replies/rules.test.ts`, `apps/api/src/airis/validation.test.ts`, `apps/api/src/activity/*.test.ts` | Pure rules: focus and effort derivation, struggle signals, validation rules, consolidation rules, view logic in the web app (no business logic in components), contracts, schema and DDL match, scenario data validation (fictional NRICs and phones). |
+| API | `apps/api/src/*.test.ts` (for example `api.test.ts`, `demo-control.test.ts`, `governance.test.ts`, `gold-*.test.ts`, `optimization.test.ts`) | Every route through Fastify `inject`: status codes, response shapes parsed with the zod contracts, permissions, and the audit rows written. |
+| Integration | `apps/api/src/exit-check.test.ts`, `phase4-exit.test.ts`, `phase5-6-exit.test.ts`, `apps/simulator/src/*.test.ts`, `tests/*.test.ts` | The API, the simulator, Mailpit (fake) and the model adapters (fake servers) working together; the phase exit checks from `docs/BUILD_PLAN.md`. |
+| End to end | `tests/e2e/*.spec.ts` | The three processes started for real; a person signs in and works in Chromium. Every spec blocks outside requests. |
+| Security | `apps/api/src/security.test.ts` | See section 3. |
+| Behavioural | `activity/*.test.ts`, `agent-activity.test.ts`, `proactive-assist.test.ts`, `pending-party.test.ts`, `send-pause.test.ts`, `pacing-exceptions.test.ts`, `channels.test.ts`, `optimization.test.ts` | Focus, effort, struggle, pending party, cooldown, bursts and optimization from recorded events, with fixed clocks. Prolonged focus alone never raises a struggle level; effort never counts a second twice. |
+| AI validation | `response-validation.test.ts`, `airis/validation.test.ts`, `ai.test.ts`, `cache.test.ts`, `phase7.test.ts`, `governance.test.ts` (AI decision logging) | The nine criteria, each at guidance, warning or hard stop as governance says; criteria a rule cannot decide show Not Assessed, never Pass; model output validated against its schema; provider, model, prompt version, latency, tokens and cost logged. |
+| Failure and recovery | `apps/api/src/failure-recovery.test.ts` | See section 4. |
+
+## 3. Security Suite
+
+`apps/api/src/security.test.ts` reads the real route list from the app, so a new route is covered without editing the test.
+
+- **Route sweep.** Without a session, every route answers 401 `{ error }` except a reasoned public list (sign-in, health, channel
+  webhooks, the simulator's routes) and an exact list of routes that are open today (section 5). Never an unhandled 500.
+- **Settings.** Every settings change answers 403 to an Agent and a QA Reviewer, writes one `access.denied` each and changes nothing;
+  a Team Lead's valid change is 200, an invalid one 400.
+- **Masked fields.** Reveal answers 403 before verification (audited `chat.reveal_denied`), needs a signed-in person, and returns one
+  field for 3 seconds, audited `chat.field_revealed` without the value. No full NRIC, phone or name appears in the chat list, chat,
+  audit trail, trace, demo events or event stream.
+- **Model keys.** A fake key appears in no response body or header of any route, nor in `audit_events` or `ai_usage`.
+- **Live Production.** Sign-in answers 403 unless `LIVE_PRODUCTION_ENABLED` is exactly `true`, even with the right password, and is
+  audited; a production session is refused everywhere once the flag is off again.
+- **Append-only tables.** UPDATE and DELETE are refused through SQL and Drizzle (only rows past the retention period can go).
+- **Hostile input.** Quotes, SQL and `../` in ids, hostile query strings, oversized bodies (413), malformed JSON, a poisoned
+  prototype, plain text and unreadable types each answer 4xx with `{ error }`, never 500, and the database is intact.
+- **Two worlds.** A Simulator session, or a request with no session, gets 404 for a Live chat or customer on every route, and a Live
+  session the same for a Simulator chat.
+
+The suite found four real gaps, all fixed before the final run: a request with no session could read and act on Live chats; the
+simulator's demo controls could change a Live chat; reveal worked without a sign-in and was audited as the chat's agent; and a model
+client that threw made every send answer 500.
+
+## 4. Failure and Recovery Suite
+
+`apps/api/src/failure-recovery.test.ts`:
+
+- **Model provider fails** (a time-out, a 500, or a client that throws): the rules still validate the reply, criteria
+  that needed the model are Not Assessed, the send follows governance (warn holds, block stops, guide sends), and `ai_usage` keeps
+  only the error code: no message, key or prompt.
+- **Duplicate delivery:** the same channel message id twice makes one message, one after the other or at the same time, on WhatsApp,
+  Live Chat and Email.
+- **Restart:** a second app on the same database keeps settings, chats, messages, audit rows and AI usage; sessions end, and signing
+  in again works.
+- **Event stream:** a client that disconnects is unsubscribed and receives new events once it reconnects.
+- **Errors:** an unknown route is a JSON 404; an internal error is a plain 500 with no message, stack or value, and the chat works
+  again after, including an error thrown under the chat's lock.
+- **A refused send changes nothing:** 409 `send_paused` writes no message and no audit row (as `docs/send-pause.md` says); 409
+  `burst_settling` writes one `chat.burst_guard_warned`; a blocked reply writes `chat.message_blocked` with no draft text; an ended
+  chat writes nothing.
+
+## 5. Browser Specs
+
+E2E_PENDING_SPECS
+
+## 6. Known Limits of the Evidence
+
+- **Real model.** The Claude and OpenAI adapters are tested against fake servers. `pnpm live:smoke` with a real key has not been run
+  in this round (`docs/BUILD_PLAN.md`, Open Items).
+- **Real channels.** Daisy, Meta WhatsApp and the ticketing system are not connected (forbidden until approved), so channel tests use
+  the dairis webhooks with fictional customers.
+- **Open routes.** About 55 routes still answer without a session (chat reads and actions on Simulator chats, settings reads, surveys,
+  metrics). They reach Simulator chats only and are pinned as an exact list, so a new open route fails the test. Closing them needs
+  a simulator credential; Simulator sign-in needs no password anyway, so the boundary that matters is the Live world.
+- **Simulator data to anonymous callers.** The simulator's Live routes return a fictional Live customer's full phone and name with no
+  session, because the simulator posts the webhook as that customer. Fixing this also needs a simulator credential.
+- **Actor on chat actions.** Apart from reveal, chat routes record the chat's agent as the actor, whoever calls them.
