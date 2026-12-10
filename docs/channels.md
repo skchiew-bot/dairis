@@ -22,6 +22,13 @@ Started 11 Dec 2026 on branch `platform/channels`. The APICTA demo on `main` is 
 - **The flow builder knows each channel's limits.** Each adapter declares what its channel allows (free-form text, templates, window length, media types, length limits). The flow builder reads this when a flow is edited and published, so a flow that would break a provider rule, such as free text to a WhatsApp customer outside the window with no template fallback, is flagged before it can go live.
 - **Real traffic and the APICTA demo stay apart.** Where the platform lives (a new repo from a frozen demo tag, or this branch) is still to be decided.
 
+- **Message consolidation with a readability check, for every provider that charges per reply.** The outbound pipeline merges quick follow-ups into one message (the demo already does this for agents: `docs/reply-consolidation.md`, `docs/send-pause.md`), and the flow builder uses the same rules for flow and AI messages. Cost is only half the reason. **Customer experience wins over cost:**
+  - A merged message must stay easy to read on a phone. Each channel has a readability limit (length and lines), set in the channel account's settings. WhatsApp's own maximum is a hard ceiling, not a target, and the default limit is far below it. The default numbers are to be calibrated with real conversations.
+  - If merging would pass the limit, the pipeline does not send one long block. It sends a short set of ordered messages, or asks the Articulator to tighten the text, or lets the flow ask one question at a time. It never drops content just to save a message.
+  - The flow builder checks this when a flow is edited: it flags a message step that is too long, and several send steps in a row that could be one short message.
+  - Reports show both sides: messages saved, and experience (average message length, how often customers ask for the same thing again, drop-off after a long message).
+  - Providers that do not charge per reply still get the readability check.
+
 ## Found in the current webhook
 
 `POST /v1/channels/whatsapp/webhook` answers 404 for any number that is not already a customer. A real channel must find or create the customer from the sender. This is the first behaviour to change.
