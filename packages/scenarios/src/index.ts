@@ -9,6 +9,7 @@ import { NextStepFile, AuditTrailFile, StepNextStep, nextStepMissing } from "./n
 import { detectException, isGreetingOnly, nameWords, wouldMerge, type ExceptionRule, type ReplyLists } from "./replyRules.js";
 import { SimNric, SimPhone } from "./simIdentity.js";
 import { KbFile, LiveFile, liveIssues } from "./live.js";
+import { AgentActivityFile, agentActivityIssues } from "./agentActivity.js";
 
 export * from "./replyRules.js";
 export * from "./live.js";
@@ -16,6 +17,7 @@ export * from "./pricing.js";
 export * from "./articulator.js";
 export * from "./articulate.js";
 export * from "./nextStep.js";
+export * from "./agentActivity.js";
 
 /** Scenario content for the simulator, the seed and the tests. One source: packages/scenarios/data/*.yaml. */
 export const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "data");
@@ -444,6 +446,9 @@ export function loadScenarios() {
   const articulate = ArticulateFile.parse(read("articulate.yaml"));
   const articulateProblems = articulateIssues(articulate, articulator, [...scriptedAgentTexts(chats), ...kb.articles.map((a) => ({ where: `kb ${a.id} agentAnswer`, text: a.agentAnswer }))]);
   if (articulateProblems.length) throw new Error(`articulate.yaml: ${articulateProblems.join(" | ")}`);
+  const agentActivity = AgentActivityFile.parse(read("agent-activity.yaml"));
+  const activityProblems = agentActivityIssues(agentActivity);
+  if (activityProblems.length) throw new Error(`agent-activity.yaml: ${activityProblems.join(" | ")}`);
   return {
     chats,
     live,
@@ -460,6 +465,7 @@ export function loadScenarios() {
     articulate,
     nextStep,
     auditTrail,
+    agentActivity,
   };
 }
 
