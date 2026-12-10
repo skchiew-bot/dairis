@@ -29,6 +29,14 @@ Started 11 Dec 2026 on branch `platform/channels`. The APICTA demo on `main` is 
   - Reports show both sides: messages saved, and experience (average message length, how often customers ask for the same thing again, drop-off after a long message).
   - Providers that do not charge per reply still get the readability check.
 
+- **Every recommendation is tracked, and so is what it saves.** The consolidation check, and any other cost or experience recommendation the flow builder makes, is logged from the moment it is raised. This follows the demo's intervention log (`docs/reply-consolidation.md`):
+  - **Raised:** what was recommended, where (flow, step, channel account, provider), and the potential saving.
+  - **Outcome:** accepted, declined (with the reason if given), auto-applied by a rule, or expired.
+  - **Saved:** for each accepted or auto-applied recommendation, the **messages prevented** (messages that would have gone out individually, minus the messages actually sent) and the **cost saved** (messages prevented at that provider's rate for the account). Only messages that actually would have been charged are counted.
+  - **Potential and realised are kept apart.** A recommendation that is raised but not accepted shows as potential. It becomes realised only when it takes effect and real traffic proves it. A flow change is measured from live runs, not from the estimate.
+  - **Experience is tracked next to savings,** so a saving that hurt the customer is visible (message length, repeat questions, drop-off).
+  - **Reports** show raised, accepted and declined counts, messages prevented, cost saved, and the experience figures, by period, flow, channel account and provider, with a list of the recommendations behind each number.
+
 ## Found in the current webhook
 
 `POST /v1/channels/whatsapp/webhook` answers 404 for any number that is not already a customer. A real channel must find or create the customer from the sender. This is the first behaviour to change.
