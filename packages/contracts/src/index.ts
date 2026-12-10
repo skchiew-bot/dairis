@@ -1995,6 +1995,17 @@ export type ChannelAccountType = z.infer<typeof ChannelAccountType>;
 /** Which adapter handles a WhatsApp account. "simulator" is the demo; "meta_cloud" is Meta direct; "ada" is the BSP ADA (needs its API docs). */
 export const WhatsAppProvider = z.enum(["simulator", "meta_cloud", "ada"]);
 export type WhatsAppProvider = z.infer<typeof WhatsAppProvider>;
+/**
+ * How a web form customer is reached back: the id of a registered reply-capable connector. It is a slug, not a fixed list,
+ * so a new connector (LINE, KakaoTalk, Telegram and so on) becomes available to forms as soon as it is registered.
+ * The API checks that the id is registered, enabled and offered by that form.
+ */
+export const ReplyChannel = z.string().regex(/^[a-z][a-z0-9_]{1,31}$/);
+export type ReplyChannel = z.infer<typeof ReplyChannel>;
+/** The built-in connectors that can reach a customer back. Connectors added later register their own id and address kind. */
+export const BUILT_IN_REPLY_CHANNELS = ["whatsapp", "email", "sms", "voice_call"] as const;
+/** What the customer types for each reply channel: an email address, a phone number, or a handle or id (LINE, KakaoTalk and similar). Unknown ids use "handle". */
+export const REPLY_ADDRESS_KIND: Record<string, "email" | "phone" | "handle"> = { whatsapp: "phone", email: "email", sms: "phone", voice_call: "phone" };
 /** One field of a web form. Each field is saved as data on the ticket, so the agent sees a tidy case, not an email blob. */
 export const WebFormField = z.object({ key: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/), label: z.string().min(1).max(80), required: z.boolean(), kind: z.enum(["text", "long_text", "email", "phone", "choice"]), choices: z.array(z.string().min(1).max(80)).max(20).optional() });
 export type WebFormField = z.infer<typeof WebFormField>;
@@ -2021,6 +2032,8 @@ export const ChannelAccount = z
     mailbox: z.object({ imapHost: z.string().min(1), imapPort: z.number().int().min(1).max(65535), smtpHost: z.string().min(1), smtpPort: z.number().int().min(1).max(65535) }).optional(),
     /** web_form only: the fields the form collects. The form posts straight into Daisy and creates the chat. */
     fields: z.array(WebFormField).min(1).max(30).optional(),
+    /** web_form only: the reply channels this form offers. The customer must choose one of them. */
+    replyChannels: z.array(ReplyChannel).min(1).max(20).optional(),
   })
   .superRefine((a, ctx) => {
     const need = (ok: boolean, path: string, message: string) => ok || ctx.addIssue({ code: "custom", path: [path], message });
@@ -2032,7 +2045,10 @@ export const ChannelAccount = z
       need(!!a.address, "address", "An email account needs its mailbox address");
       need(!!a.mailbox, "mailbox", "An email account needs its mailbox settings");
     }
-    if (a.type === "web_form") need(!!a.fields?.length, "fields", "A web form needs at least one field");
+    if (a.type === "web_form") {
+      need(!!a.fields?.length, "fields", "A web form needs at least one field");
+      need(!!a.replyChannels?.length, "replyChannels", "A web form must offer at least one way to reach the customer back");
+    }
   });
 export type ChannelAccount = z.infer<typeof ChannelAccount>;
 /**
@@ -2055,3 +2071,25 @@ export const InboundMessage = z.object({
   attachments: z.array(z.object({ name: z.string(), mime: z.string(), bytes: z.number().int().min(0) })).max(20).optional(),
 });
 export type InboundMessage = z.infer<typeof InboundMessage>;
+
+/**
+ * What a web form posts into Daisy. The customer must always choose how to be reached back (there is no "no preference"),
+ * and give the matching contact detail and their consent to be contacted that way (PDPA). The channel must be one the form offers.
+ */
+export const WebFormSubmission = z
+  .object({
+    accountId: z.string(),
+    answers: z.record(z.string(), z.string()),
+    replyChannel: ReplyChannel,
+    /** Email address for email, phone number for whatsapp, sms and voice_call, or the customer's id for connectors such as LINE or KakaoTalk. */
+    replyAddress: z.string().min(3).max(200),
+    consentToContact: z.literal(true),
+  })
+  .superRefine((f, ctx) => {
+    const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const phone = /^\+?[0-9][0-9 \-]{6,18}$/;
+    const kind = REPLY_ADDRESS_KIND[f.replyChannel] ?? "handle";
+    const ok = kind === "email" ? email.test(f.replyAddress) : kind === "phone" ? phone.test(f.replyAddress) : f.replyAddress.trim().length >= 2;
+    if (!ok) ctx.addIssue({ code: "custom", path: ["replyAddress"], message: kind === "email" ? "Enter a valid email address" : kind === "phone" ? "Enter a valid phone number" : "Enter your contact id for that channel" });
+  });
+export type WebFormSubmission = z.infer<typeof WebFormSubmission>;

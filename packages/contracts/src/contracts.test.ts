@@ -416,12 +416,29 @@ describe("channel accounts and the common inbound message", () => {
   it("accepts a valid WhatsApp, email and web form account", () => {
     expect(c.ChannelAccount.safeParse(wa).success).toBe(true);
     expect(c.ChannelAccount.safeParse({ id: "mail-care", type: "email", label: "Care Mailbox", enabled: true, queue: "care", address: "care@example.test", mailbox: { imapHost: "imap.example.test", imapPort: 993, smtpHost: "smtp.example.test", smtpPort: 587 } }).success).toBe(true);
-    expect(c.ChannelAccount.safeParse({ id: "form-claims", type: "web_form", label: "Claims Form", enabled: true, queue: "claims", fields: [{ key: "policy_no", label: "Policy Number", required: true, kind: "text" }] }).success).toBe(true);
+    expect(c.ChannelAccount.safeParse({ id: "form-claims", type: "web_form", label: "Claims Form", enabled: true, queue: "claims", fields: [{ key: "policy_no", label: "Policy Number", required: true, kind: "text" }], replyChannels: ["whatsapp", "email"] }).success).toBe(true);
   });
   it("refuses an account missing what its type needs", () => {
     expect(c.ChannelAccount.safeParse({ ...wa, provider: undefined }).success).toBe(false);
     expect(c.ChannelAccount.safeParse({ ...wa, type: "email", provider: undefined, address: "care@example.test" }).success).toBe(false);
     expect(c.ChannelAccount.safeParse({ id: "form-x", type: "web_form", label: "X", enabled: true, queue: "care" }).success).toBe(false);
+    const form = { id: "form-y", type: "web_form", label: "Y", enabled: true, queue: "care", fields: [{ key: "q", label: "Question", required: true, kind: "text" }] };
+    expect(c.ChannelAccount.safeParse(form).success).toBe(false);
+    expect(c.ChannelAccount.safeParse({ ...form, replyChannels: [] }).success).toBe(false);
+  });
+  it("makes a web form customer choose how to be reached back", () => {
+    const base = { accountId: "form-claims", answers: { policy_no: "P1" }, replyChannel: "whatsapp", replyAddress: "+60 10-000 0123", consentToContact: true };
+    expect(c.WebFormSubmission.safeParse(base).success).toBe(true);
+    expect(c.WebFormSubmission.safeParse({ ...base, replyChannel: "email", replyAddress: "a@example.test" }).success).toBe(true);
+    expect(c.WebFormSubmission.safeParse({ ...base, replyChannel: undefined }).success).toBe(false);
+    expect(c.WebFormSubmission.safeParse({ ...base, replyChannel: "Not A Channel" }).success).toBe(false);
+    // A connector added later (LINE, KakaoTalk) works without a contract change; the API checks it is registered and offered.
+    expect(c.WebFormSubmission.safeParse({ ...base, replyChannel: "line", replyAddress: "u1234abcd" }).success).toBe(true);
+    expect(c.WebFormSubmission.safeParse({ ...base, replyChannel: "kakaotalk", replyAddress: "x" }).success).toBe(false);
+    expect(c.ChannelAccount.safeParse({ id: "form-z", type: "web_form", label: "Z", enabled: true, queue: "care", fields: [{ key: "q", label: "Question", required: true, kind: "text" }], replyChannels: ["whatsapp", "line", "kakaotalk"] }).success).toBe(true);
+    expect(c.WebFormSubmission.safeParse({ ...base, replyChannel: "email" }).success).toBe(false);
+    expect(c.WebFormSubmission.safeParse({ ...base, replyAddress: "not a number" }).success).toBe(false);
+    expect(c.WebFormSubmission.safeParse({ ...base, consentToContact: false }).success).toBe(false);
   });
   it("has no place for a secret on an account", () => {
     const parsed = c.ChannelAccount.parse({ ...wa, token: "should-not-survive" });
