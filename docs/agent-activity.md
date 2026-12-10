@@ -110,7 +110,7 @@ Airis assesses each open interaction on the scheduler tick (and after each signa
 
 Rules:
 
-- **Prolonged focus alone is never a struggle.** The level is `watch` only when at least two signals agree and at least one is not a time signal. It is `help` with three or more signals, or two plus a critical customer wait.
+- **Prolonged focus alone is never a struggle, and neither is a hard conversation alone.** The level is `watch` only when at least two signals agree, at least one is a behaviour signal (time, quality or workload) and at least one is not a time signal. It is `help` with three or more such signals, or two plus a critical customer wait.
 - **Likely cause**, as a hypothesis for the Team Lead, never a verdict: `complexity` (several inquiries, reopened case, long conversation), `process_friction` (internal dependency, verification still open, held replies), `workload` (juggling), else `competency_gap` only when there are quality signals (blocked drafts, long compose) on a case without complexity signals.
 - The agent sees a supportive nudge in the Airis column ("Airis can help: open the Agent Brief for similar cases, or ask your Team Lead"). The Team Lead sees the signals with their evidence, the likely cause, and the caveat.
 - Each level change writes audit `airis.struggle_changed` with the signals and rule version, and publishes `airis.struggle_changed`.
