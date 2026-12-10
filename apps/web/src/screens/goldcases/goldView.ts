@@ -121,6 +121,17 @@ export function relevanceOf(item: object): GoldCaseRelevance | null {
   return parsed.success ? parsed.data : null;
 }
 
+/**
+ * A library row: the API marks a case Review Due when its live version is past its review date (reviewDue, reviewBy on the summary).
+ * Relevance to a chat is not part of a library row; when a row carries one anyway, that view wins.
+ */
+export function libraryReviewView(item: { reviewDue?: boolean; reviewBy?: string | null }): RelevanceView | null {
+  const scored = relevanceView(relevanceOf(item));
+  if (scored) return scored;
+  if (!item.reviewDue) return null;
+  return { score: "", tone: "neutral", reasons: [], version: "", reviewDue: true, reviewNote: item.reviewBy ? `Review by ${dateLabel(item.reviewBy)}` : null };
+}
+
 export const FIXED = {
   submit: "A high QA score does not publish a Gold Case. A different authorised reviewer must approve it.",
   playbook: "Approval publishes agent guidance only. It does not authorise automated execution.",

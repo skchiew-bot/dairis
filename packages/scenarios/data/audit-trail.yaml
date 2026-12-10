@@ -46,3 +46,21 @@ actions:
       none: { decision: Support Check Cleared, outcome: The signals no longer agree, tone: info }
       watch: { decision: Support Check, outcome: Two or more signals agree. Airis is keeping an eye on this chat, tone: info }
       help: { decision: Support Suggested, outcome: Several signals agree. Airis suggests offering help, tone: info }
+  # Pending party (docs/behavioral-intelligence.md 5.4): Airis read a dependency in the agent's reply and set who the customer waits on.
+  chat.pending_party_detected:
+    decision: Pending Party Detected
+    outcome: Airis set who the customer is waiting on
+    tone: info
+    byResult:
+      internal: { decision: Internal Investigation Detected, outcome: The customer is waiting on another team. No reminders go out, tone: info }
+      external: { decision: External Dependency Detected, outcome: The customer is waiting on an outside party. No reminders go out, tone: info }
+  # Proactive assistance (docs/behavioral-intelligence.md 5.8): help Airis offered without being asked, and what the agent did with it.
+  airis.assist_offered: { decision: Help Offered, outcome: Airis offered the closest approved case and playbook, tone: info }
+  airis.assist_feedback:
+    decision: Help Feedback
+    outcome: The agent responded to the offer
+    tone: info
+    byResult:
+      opened: { decision: Help Opened, outcome: The agent opened the offer, tone: info }
+      used: { decision: Help Used, outcome: The agent used the offer, tone: ok }
+      dismissed: { decision: Help Dismissed, outcome: The agent dismissed the offer, tone: info }

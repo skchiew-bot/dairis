@@ -4,7 +4,7 @@ import { Link } from "../../router";
 import { Button } from "../../ui";
 import type { Can } from "./GoldCases";
 import { Block, SourceChip, StatusPills } from "./parts";
-import { SOURCE_TYPE_OPTIONS, STATUS_OPTIONS, dateLabel, relevanceOf, relevanceView, type RelevanceView } from "./goldView";
+import { SOURCE_TYPE_OPTIONS, STATUS_OPTIONS, dateLabel, libraryReviewView, type RelevanceView } from "./goldView";
 import { StatusPill } from "../../ui";
 
 /** 5.9: Review Due when the API marks a case not current, and the reasons when it scored relevance. Nothing when it sent none. */
@@ -86,7 +86,7 @@ export function Library({ can, refreshKey }: { can: Can; refreshKey: number }) {
                     <td><SourceChip type={g.sourceType} /></td>
                     <td>
                       <StatusPills status={g.status} revisionPending={g.revisionPending} />
-                      <RelevanceNote r={relevanceView(relevanceOf(g))} />
+                      <RelevanceNote r={libraryReviewView(g)} />
                     </td>
                     <td>{g.submittedBy}</td>
                     <td>{g.approvedBy ?? "—"}</td>

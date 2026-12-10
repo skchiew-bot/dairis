@@ -10,6 +10,7 @@ import { DUPLICATE_AT, similarity } from "./similarity.js";
 import { prefill } from "./sources.js";
 import { canon, headers, insertHeader, insertVersion, latestOf, nextId, pendingOf, refreshHeader, type Ver } from "./store.js";
 import { labels, validateScope } from "./taxonomy.js";
+import { isPastReview, reviewByOf } from "./relevance.js";
 
 type Stored = Omit<GoldCaseContent, "identifiersRemoved">;
 
@@ -39,10 +40,11 @@ export function versionView(ctx: AppContext, v: Ver) {
   });
 }
 
-export function summary(ctx: AppContext, g: GoldInfo): GoldCaseSummary {
+export function summary(ctx: AppContext, g: GoldInfo, now = new Date()): GoldCaseSummary {
   const c = g.shown.content as Stored;
   const pending = pendingOf(g.versions);
   const decided = [...g.versions].reverse().find((v) => v.decidedAt);
+  const reviewBy = g.live ? reviewByOf(ctx, g.live.decidedAt) : null;
   return GoldCaseSummary.parse({
     id: g.header.id,
     title: c.title,
@@ -62,6 +64,8 @@ export function summary(ctx: AppContext, g: GoldInfo): GoldCaseSummary {
     liveVersion: g.header.liveVersion,
     latestVersion: latestOf(g.versions).version,
     playbookCount: citing(ctx, g.header.id).filter((p) => p.header.status === "approved").length,
+    reviewBy,
+    reviewDue: isPastReview(reviewBy, now),
   });
 }
 
@@ -73,7 +77,7 @@ export interface GoldQuery {
 }
 
 /** Pending first, then approved (newest approval first), then the rest. */
-export function listGold(ctx: AppContext, q: GoldQuery) {
+export function listGold(ctx: AppContext, q: GoldQuery, now = new Date()) {
   const needle = q.q?.trim().toLowerCase();
   const rows = allGold(ctx).filter((g) => {
     const c = g.shown.content as Stored;
@@ -84,11 +88,11 @@ export function listGold(ctx: AppContext, q: GoldQuery) {
   });
   const rank = (g: GoldInfo) => (g.header.status === "pending_review" ? 0 : g.header.status === "approved" ? 1 : 2);
   rows.sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? (b.live?.decidedAt ?? "").localeCompare(a.live?.decidedAt ?? "") : 0) || a.header.id.localeCompare(b.header.id));
-  const items = rows.map((g) => summary(ctx, g));
+  const items = rows.map((g) => summary(ctx, g, now));
   return GoldCaseList.parse({ total: items.length, items });
 }
 
-export function detail(ctx: AppContext, g: GoldInfo) {
+export function detail(ctx: AppContext, g: GoldInfo, now = new Date()) {
   const own = (pendingOf(g.versions) ?? g.shown).content as Stored;
   const ownText = `${own.recommendedHandling} ${own.appliesWhen}`;
   const sameCategory = allGold(ctx)
@@ -101,7 +105,7 @@ export function detail(ctx: AppContext, g: GoldInfo) {
     .sort((a, b) => b.similarity - a.similarity || a.id.localeCompare(b.id));
   const pending = pendingOf(g.versions);
   return GoldCaseDetail.parse({
-    ...summary(ctx, g),
+    ...summary(ctx, g, now),
     live: g.live ? versionView(ctx, g.live) : null,
     pending: pending ? versionView(ctx, pending) : null,
     versions: g.versions.map((v) => versionView(ctx, v)),

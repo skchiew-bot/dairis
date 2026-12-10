@@ -1,14 +1,18 @@
 import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { schema } from "@dairis/db";
-import type { InteractionEffort, PendingParty, StruggleAssessment, WaitSpan } from "@dairis/contracts";
+import type { InteractionEffort, PacingSettings, PendingParty, StruggleAssessment, WaitSpan } from "@dairis/contracts";
 import type { AppContext } from "../context.js";
 import { stateOf } from "../airis/state.js";
 import { readChatTiming } from "../chats/timing.js";
+import { readPacingSettings } from "../chats/pacingSettings.js";
 import { sendPausedUntil } from "../chats/sendPause.js";
 import { computeWait, isCustomerFacing, reminderTagPattern, waitLevelOf, type Wait } from "../chats/waiting.js";
+import { classify } from "../gold/brief.js";
+import { categories } from "../gold/taxonomy.js";
+import { findScenario } from "../live/world.js";
 import { clip, deriveFocusSessions, deriveTabStates, focusSpan, totalMs, union, type ActionPoint, type DerivedSession, type RawSignal, type ResponsePoint, type TabState } from "./derive.js";
 import { effortBreakdown, waitSpans, type WaitingSetRow } from "./effort.js";
-import { evaluateStruggle, noStruggle, toAssessment, type StruggleFacts, type StruggleResult } from "./struggle.js";
+import { evaluateStruggle, noStruggle, toAssessment, type FocusNorm, type StruggleFacts, type StruggleResult } from "./struggle.js";
 import { readActivitySettings } from "./settings.js";
 
 /**
@@ -79,6 +83,7 @@ export interface Snapshot {
   agentNudges: boolean;
   sendPauseSec: number;
   agentWaitAlertMin: number;
+  pacing: PacingSettings;
   tag: RegExp;
   people: Map<string, AgentRow>;
   chats: ChatRow[];
@@ -92,6 +97,9 @@ export interface Snapshot {
   sessions: DerivedSession[];
   tabs: TabState[];
   waits: Map<string, Wait>;
+  /** Worked out on first use: each chat's wait spans, and its Gold Case category (null: none). */
+  spanCache: Map<string, WaitSpan[]>;
+  categoryCache: Map<string, string | null>;
 }
 
 const group = <T>(rows: T[], key: (r: T) => string | null) => {
@@ -188,6 +196,7 @@ export function buildSnapshot(ctx: AppContext, world: World, now: Date): Snapsho
     agentNudges: settings.agentNudges,
     sendPauseSec: timing.sendPauseSec,
     agentWaitAlertMin: timing.agentWaitAlertMin,
+    pacing: readPacingSettings(ctx),
     tag,
     people,
     chats,
@@ -201,6 +210,8 @@ export function buildSnapshot(ctx: AppContext, world: World, now: Date): Snapsho
     sessions: deriveFocusSessions(deriveInput),
     tabs: deriveTabStates(deriveInput),
     waits,
+    spanCache: new Map(),
+    categoryCache: new Map(),
   };
 }
 
@@ -210,6 +221,115 @@ export const customerNameOf = (snap: Snapshot, chatId: string) => {
   return c ? (snap.names.get(c.customerId) ?? c.customerId) : chatId;
 };
 export const personNameOf = (snap: Snapshot, id: string | null) => (id ? (snap.people.get(id)?.name ?? id) : "");
+
+const PARTIES = new Set<unknown>(["agent", "customer", "internal", "external"]);
+
+/**
+ * The chat's switch changes: chat.waiting_set rows (set by hand) and chat.pending_party_detected rows (Airis read the party from the
+ * agent's reply; the switch starts at that reply's time, docs/behavioral-intelligence.md 5.4).
+ */
+export function waitingSetsOf(snap: Snapshot, chat: ChatRow): WaitingSetRow[] {
+  const msgs = snap.messages.get(chat.id) ?? [];
+  return (snap.audits.get(chat.id) ?? []).flatMap((a): WaitingSetRow[] => {
+    const p = payloadOf(a.payload);
+    if (a.action === "chat.waiting_set") return [{ at: a.at, on: PARTIES.has(p.waitingOn) ? (p.waitingOn as PendingParty) : "agent", cleared: p.cleared === true }];
+    if (a.action === "chat.pending_party_detected" && (p.party === "internal" || p.party === "external")) return [{ at: msgs.find((m) => m.id === p.messageId)?.sentAt ?? a.at, on: p.party, cleared: false }];
+    return [];
+  });
+}
+
+/** The chat's wait timeline (worked out once per snapshot). */
+export function waitSpansOf(snap: Snapshot, chat: ChatRow): WaitSpan[] {
+  let spans = snap.spanCache.get(chat.id);
+  if (!spans) {
+    const msgs = snap.messages.get(chat.id) ?? [];
+    spans = waitSpans({
+      firstCustomerAt: msgs.find((m) => m.sender === "customer")?.sentAt ?? null,
+      createdAt: chat.createdAt,
+      assignedAt: snap.assignedAt.get(chat.id) ?? null,
+      endedAt: chat.section === "ended" ? (snap.closes.get(chat.id) ?? null) : null,
+      messages: msgs,
+      waitingSets: waitingSetsOf(snap, chat),
+      reminderTag: snap.tag,
+      now: snap.now,
+    });
+    snap.spanCache.set(chat.id, spans);
+  }
+  return spans;
+}
+
+/** The chat's Gold Case category id, as the Agent Brief classifies it (worked out once per snapshot). Null: none, and every e-wallet chat. */
+export function categoryOf(snap: Snapshot, chat: ChatRow): string | null {
+  if (snap.categoryCache.has(chat.id)) return snap.categoryCache.get(chat.id)!;
+  let id: string | null = null;
+  if (chat.world === "telco") {
+    const said = (snap.messages.get(chat.id) ?? []).filter((m) => m.sender === "customer").map((m) => m.text);
+    id = classify(snap.ctx, chat, stateOf(chat), findScenario(snap.ctx, chat)?.handoverSummary ?? "", said)?.categoryId ?? null;
+  }
+  snap.categoryCache.set(chat.id, id);
+  return id;
+}
+
+/** The chat's assigned agent's focus on it, every tab counted once. */
+const assignedFocusMs = (snap: Snapshot, chat: ChatRow) => (chat.agentId ? totalMs(snap.sessions.filter((s) => s.chatId === chat.id && s.personId === chat.agentId).map(focusSpan)) : 0);
+
+/**
+ * Excessive focus (rule version 2): the median focus of the ended chats of the same category with focus to compare, when there are
+ * at least focusComparables of them; otherwise the category's baseline from agent-activity.yaml (or the default).
+ */
+export function focusNormOf(snap: Snapshot, chat: ChatRow): FocusNorm {
+  const s = snap.cfg.struggle;
+  const cat = categoryOf(snap, chat);
+  const category = cat ? (categories(snap.ctx).find((c) => c.id === cat)?.label ?? cat) : s.focusDefaultLabel;
+  const focus = snap.chats
+    .filter((c) => c.id !== chat.id && c.section === "ended" && categoryOf(snap, c) === cat)
+    .map((c) => assignedFocusMs(snap, c))
+    .filter((ms) => ms > 0)
+    .sort((a, b) => a - b);
+  if (focus.length >= s.thresholds.focusComparables) {
+    const mid = focus.length >> 1;
+    const median = focus.length % 2 ? focus[mid] : (focus[mid - 1] + focus[mid]) / 2;
+    return { basis: "median", referenceSec: Math.round(median / 1000), comparables: focus.length, category };
+  }
+  return { basis: "baseline", referenceSec: s.focusBaselines[cat ?? "default"] ?? s.focusBaselines.default, comparables: focus.length, category };
+}
+
+/** A verification answer the simulator sends ("[Answer: NRIC last 4]"): never a question. */
+const ANSWER_TOKEN = /^\s*\[Answer:/;
+
+/** Questions in one customer message: each sentence that holds a question mark or starts with a question word from agent-activity.yaml. */
+export function questionsIn(text: string, questionWords: readonly string[]): number {
+  if (ANSWER_TOKEN.test(text)) return 0;
+  const words = new Set(questionWords);
+  return text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter((s) => s.includes("?") || words.has((s.match(/^[A-Za-z']+/)?.[0] ?? "").toLowerCase())).length;
+}
+
+/** Customer questions since the agent's last reply, and the age of the oldest. */
+function unansweredOf(snap: Snapshot, msgs: MessageRow[]): { count: number; oldestSec: number } {
+  let lastAgent = msgs.length - 1;
+  while (lastAgent >= 0 && msgs[lastAgent].sender !== "agent") lastAgent--;
+  const asked = msgs
+    .slice(lastAgent + 1)
+    .filter((m) => m.sender === "customer" && Date.parse(m.sentAt) <= snap.nowMs)
+    .map((m) => ({ at: Date.parse(m.sentAt), n: questionsIn(m.text, snap.cfg.struggle.questionWords) }))
+    .filter((q) => q.n > 0);
+  return { count: asked.reduce((n, q) => n + q.n, 0), oldestSec: asked.length ? Math.max(0, Math.round((snap.nowMs - asked[0].at) / 1000)) : 0 };
+}
+
+/** Accuracy and completeness flags in the chat's chat.response_validated rows. */
+function qualityFlagsOf(audits: AuditRow[]): number {
+  let n = 0;
+  for (const a of audits) {
+    if (a.action !== "chat.response_validated") continue;
+    const criteria = payloadOf(a.payload).criteria;
+    if (!Array.isArray(criteria)) continue;
+    for (const c of criteria as Array<Record<string, unknown>>) if ((c?.criterion === "accuracy" || c?.criterion === "completeness") && c?.outcome === "flag") n++;
+  }
+  return n;
+}
 
 /** The chat's facts for the struggle rules, measured at the snapshot's time. Only for an open chat. */
 export function struggleFacts(snap: Snapshot, chat: ChatRow): StruggleFacts {
@@ -237,6 +357,12 @@ export function struggleFacts(snap: Snapshot, chat: ChatRow): StruggleFacts {
   const agentRow = snap.people.get(agent);
   const slots = snap.chats.filter((c) => c.agentId === agent && c.section !== "ended");
   const max = agentRow?.maxSlots ?? 0;
+  const audits = snap.audits.get(chat.id) ?? [];
+  const focusSec = Math.round(totalMs(onChat.map(focusSpan)) / 1000);
+  const s = snap.cfg.struggle;
+  // The comparison is only worked out when there is focus to compare.
+  const focusNorm: FocusNorm = focusSec > 0 ? focusNormOf(snap, chat) : { basis: "baseline", referenceSec: s.focusBaselines.default, comparables: 0, category: s.focusDefaultLabel };
+  const questions = unansweredOf(snap, msgs);
   return {
     returnsWithoutReply: lastCustomerMs !== null && !repliedSince ? onChat.filter((s) => s.startMs >= lastCustomerMs && !s.responded).length : 0,
     inactiveFocusSec: Math.round(inactiveMs / 1000),
@@ -248,11 +374,18 @@ export function struggleFacts(snap: Snapshot, chat: ChatRow): StruggleFacts {
     inquiries: 1 + (snap.inquiries.get(chat.id) ?? 0),
     reopened: state.caseCheck?.action === "reopen" || state.openedCase?.action === "reopen" || chat.caseAction === "reopen",
     customerMessages: msgs.filter((m) => m.sender === "customer").length,
-    internalWaitSec: wait.waitingOn === "agent" && wait.setAt ? Math.max(0, Math.round((snap.nowMs - Date.parse(wait.setAt)) / 1000)) : null,
-    recentSwitches: mine.filter((s) => s.endReason === "switched" && s.endMs > snap.nowMs - windowMs && s.endMs <= snap.nowMs).length,
+    internalWaitSec: wait.waitingOn === "internal" && wait.setAt ? Math.max(0, Math.round((snap.nowMs - Date.parse(wait.setAt)) / 1000)) : null,
+    recentSwitches: mine.filter((x) => x.endReason === "switched" && x.endMs > snap.nowMs - windowMs && x.endMs <= snap.nowMs).length,
     slotsFullAllWaiting: max > 0 && slots.length >= max && slots.every((c) => snap.waits.get(c.id)?.waitingOn === "agent"),
     verificationOpen: state.verifyRequested && !chat.verified,
     heldReply: !!state.hold,
+    focusSec,
+    focusNorm,
+    unansweredQuestions: questions.count,
+    oldestQuestionSec: questions.oldestSec,
+    qualityFlags: qualityFlagsOf(audits),
+    articulations: audits.filter((a) => a.action === "articulator.articulated").length,
+    moods: (state.moods ?? []).map((m) => m.mood),
   };
 }
 
@@ -283,16 +416,10 @@ export function interactionOf(snap: Snapshot, chat: ChatRow): InteractionView {
   const msgs = snap.messages.get(chat.id) ?? [];
   const wait = snap.waits.get(chat.id)!;
   const status = chat.section === "ended" ? "ended" : chat.agentId ? "open" : "queued";
-  const pendingParty: PendingParty | null = status !== "open" ? null : wait.waitingOn === "agent" ? (wait.setAt ? "internal" : "agent") : wait.waitingOn === "customer" ? "customer" : null;
+  const pendingParty: PendingParty | null = status !== "open" ? null : wait.waitingOn;
   const firstCustomerAt = msgs.find((m) => m.sender === "customer")?.sentAt ?? null;
   const endedAt = status === "ended" ? (snap.closes.get(chat.id) ?? null) : null;
-  const waitingSets: WaitingSetRow[] = (snap.audits.get(chat.id) ?? [])
-    .filter((a) => a.action === "chat.waiting_set")
-    .map((a) => {
-      const p = payloadOf(a.payload);
-      return { at: a.at, on: p.waitingOn === "customer" ? "customer" : "agent", cleared: p.cleared === true };
-    });
-  const waits = waitSpans({ firstCustomerAt, createdAt: chat.createdAt, assignedAt: snap.assignedAt.get(chat.id) ?? null, endedAt, messages: msgs, waitingSets, reminderTag: snap.tag, now: snap.now });
+  const waits = waitSpansOf(snap, chat);
   const sessions = snap.sessions.filter((s) => s.chatId === chat.id);
   const effort = effortBreakdown({ sessions, waits, assignedAgentId: chat.agentId, roleOf: (id) => snap.people.get(id)?.role ?? "", startAt: firstCustomerAt ?? chat.createdAt, endedAt, now: snap.now });
   const focusedNow = new Map<string, { personId: string; personName: string; since: string }>();

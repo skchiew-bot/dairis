@@ -1,4 +1,4 @@
-import type { ChatTimingSettings } from "@dairis/contracts";
+import type { ChatTimingSettings, PacingSettings, PendingParty, PendingSource } from "@dairis/contracts";
 import type { ChatState } from "../airis/state.js";
 import { minuteMs } from "./timing.js";
 import { KEPT_WARM_TAG_PREFIX } from "@dairis/scenarios";
@@ -53,13 +53,21 @@ export function customerReplySecOf(messages: WaitMessage[]): number | null {
 }
 
 export interface Wait {
-  waitingOn: "agent" | "customer" | null;
-  /** Agent wait: the customer's last message. Customer wait: the silence start (last customer-facing message that is not a reminder). */
+  /** agent and customer by the last-message rule or the switch; internal and external only by the switch (docs/behavioral-intelligence.md 5.4). */
+  waitingOn: PendingParty | null;
+  /** Agent wait: the customer's last message. Customer wait: the silence start (last customer-facing message that is not a reminder). Switched: the switch time. */
   waitingSince: string | null;
   lastCustomerAt: string | null;
-  /** When the agent's switch applies: its time. Otherwise null. */
+  /** When the switch applies: its time. Otherwise null. */
   setAt: string | null;
+  /** How waitingOn was decided: rule (last message), agent (set by hand) or airis (read from the agent's reply). Null when waitingOn is. */
+  source: PendingSource | null;
+  /** internal and external: who is being waited on. Otherwise null. */
+  note: string | null;
 }
+
+/** waitSet.by when Airis read the pending party from the agent's reply (any other value is the agent who set it by hand). */
+export const AIRIS_SETTER = "airis";
 
 /** messages must be in order (oldest first). Only assigned chats that have not ended are waiting on someone. */
 export function computeWait(chat: { agentId: string | null; section: string }, messages: WaitMessage[], reminderTag: RegExp, waitSet: ChatState["waitSet"] = null): Wait {
@@ -67,13 +75,16 @@ export function computeWait(chat: { agentId: string | null; section: string }, m
   const lastCustomer = [...facing].reverse().find((m) => m.sender === "customer");
   const lastCustomerAt = lastCustomer?.sentAt ?? null;
   const last = facing.at(-1);
-  if (!last || !chat.agentId || chat.section === "ended") return { waitingOn: null, waitingSince: null, lastCustomerAt, setAt: null };
-  // The agent's switch holds until a customer or agent message comes after it (Airis messages do not end it).
-  if (waitSet && !facing.some((m) => m.sender !== "airis" && m.sentAt > waitSet.at)) return { waitingOn: waitSet.on, waitingSince: waitSet.at, lastCustomerAt, setAt: waitSet.at };
-  if (last.sender === "customer") return { waitingOn: "agent", waitingSince: last.sentAt, lastCustomerAt, setAt: null };
+  if (!last || !chat.agentId || chat.section === "ended") return { waitingOn: null, waitingSince: null, lastCustomerAt, setAt: null, source: null, note: null };
+  // The switch holds until a customer or agent message comes after it (Airis messages do not end it).
+  if (waitSet && !facing.some((m) => m.sender !== "airis" && m.sentAt > waitSet.at)) {
+    const dependency = waitSet.on === "internal" || waitSet.on === "external";
+    return { waitingOn: waitSet.on, waitingSince: waitSet.at, lastCustomerAt, setAt: waitSet.at, source: waitSet.by === AIRIS_SETTER ? "airis" : "agent", note: dependency ? (waitSet.note ?? null) : null };
+  }
+  if (last.sender === "customer") return { waitingOn: "agent", waitingSince: last.sentAt, lastCustomerAt, setAt: null, source: "rule", note: null };
   // Reminders never restart the silence clock: measure from the last message that is not one.
   const silenceStart = [...facing].reverse().find((m) => !(m.sender === "airis" && m.tag !== null && reminderTag.test(m.tag))) ?? last;
-  return { waitingOn: "customer", waitingSince: silenceStart.sentAt, lastCustomerAt, setAt: null };
+  return { waitingOn: "customer", waitingSince: silenceStart.sentAt, lastCustomerAt, setAt: null, source: "rule", note: null };
 }
 
 /** ok below the alert time, overdue at agentWaitAlertMin, critical at twice that. Real minutes: demo speed does not apply to agent waits. */
@@ -81,6 +92,18 @@ export function waitLevelOf(since: string, now: Date, timing: Pick<ChatTimingSet
   const waited = now.getTime() - Date.parse(since);
   const alert = timing.agentWaitAlertMin * 60_000;
   return waited >= alert * 2 ? "critical" : waited >= alert ? "overdue" : "ok";
+}
+
+/** The company-side parties the customer can be waiting on (everyone but the customer). */
+export const isCompanySide = (party: PendingParty | null | undefined): party is "agent" | "internal" | "external" => party === "agent" || party === "internal" || party === "external";
+
+/**
+ * The wait level: on the agent counted with agentWaitAlertMin; on an internal or external dependency counted with the pacing setting
+ * dependencyAlertMin (docs/behavioral-intelligence.md 5.4); otherwise null (waiting on the customer, ended or unassigned).
+ */
+export function waitLevelFor(wait: Pick<Wait, "waitingOn" | "waitingSince">, now: Date, timing: Pick<ChatTimingSettings, "agentWaitAlertMin">, pacing: Pick<PacingSettings, "dependencyAlertMin">): "ok" | "overdue" | "critical" | null {
+  if (!wait.waitingSince || !isCompanySide(wait.waitingOn)) return null;
+  return waitLevelOf(wait.waitingSince, now, { agentWaitAlertMin: wait.waitingOn === "agent" ? timing.agentWaitAlertMin : pacing.dependencyAlertMin });
 }
 
 export interface ReminderPlan {

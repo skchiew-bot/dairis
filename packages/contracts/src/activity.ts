@@ -213,7 +213,7 @@ export const InteractionEffort = z.object({
   agentId: z.string().nullable(),
   agentName: z.string().nullable(),
   status: z.enum(["queued", "open", "ended"]),
-  /** Who the interaction waits on now. Null when queued or ended. */
+  /** Who the interaction waits on now (docs/behavioral-intelligence.md 5.4). Null when queued or ended. */
   pendingParty: PendingParty.nullable(),
   createdAt: z.string(),
   endedAt: z.string().nullable(),
@@ -273,6 +273,16 @@ export const PacingFigures = z.object({
 export type PacingFigures = z.infer<typeof PacingFigures>;
 export const EMPTY_PACING: PacingFigures = { pauses: 0, redirected: 0, servedOther: 0, overrides: 0, essentialBypasses: 0, redirectRate: 0, avgOtherWaitAtStartSec: 0, avgOtherWaitAtEndSec: 0 };
 
+/** Proactive assistance (docs/behavioral-intelligence.md 5.8): offers Airis made today, and what the agent did with them (airis.assist_feedback). */
+export const AssistFigures = z.object({
+  offered: z.number().int().nonnegative(),
+  opened: z.number().int().nonnegative(),
+  used: z.number().int().nonnegative(),
+  dismissed: z.number().int().nonnegative(),
+});
+export type AssistFigures = z.infer<typeof AssistFigures>;
+export const EMPTY_ASSIST: AssistFigures = { offered: 0, opened: 0, used: 0, dismissed: 0 };
+
 export const AgentActivity = z.object({
   agentId: z.string(),
   name: z.string(),
@@ -289,6 +299,8 @@ export const AgentActivity = z.object({
   watch: z.number().int().nonnegative(),
   /** Today's cooldowns and what the agent did during them. */
   pacing: PacingFigures.default(EMPTY_PACING),
+  /** Today's proactive assistance offers on this agent's chats and the agent's feedback. */
+  assist: AssistFigures.default(EMPTY_ASSIST),
 });
 export type AgentActivity = z.infer<typeof AgentActivity>;
 
@@ -338,6 +350,8 @@ export const MonitoringOverview = z.object({
   channels: z.array(ChannelEffort),
   /** Cooldown effectiveness across the agents in scope. */
   pacing: PacingFigures.default(EMPTY_PACING),
+  /** Proactive assistance across the agents in scope. */
+  assist: AssistFigures.default(EMPTY_ASSIST),
   /** Newest first, at most 30. */
   recent: z.array(ActivityFeedItem).max(30),
   /** Always on screen. */

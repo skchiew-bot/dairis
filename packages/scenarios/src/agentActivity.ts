@@ -42,6 +42,11 @@ export const StruggleSignalsConfig = z.object({
   complex_case: z.object({ kind: z.literal("conversation"), label: Title, evidenceParts: parts({ inquiries: template("count"), reopened: Sentence, long: template("count") }) }),
   internal_dependency: signal("conversation", template("duration")),
   juggling: z.object({ kind: z.literal("workload"), label: Title, evidenceParts: parts({ switches: template("count", "window"), slotsFull: Sentence }) }),
+  // Rule version 2 (docs/behavioral-intelligence.md 5.8).
+  excessive_focus: z.object({ kind: z.literal("time"), label: Title, evidenceParts: parts({ median: template("duration", "multiple", "reference", "category", "count"), baseline: template("duration", "category", "reference", "count") }) }),
+  unresolved_questions: signal("conversation", template("count", "duration")),
+  knowledge_gap: z.object({ kind: z.literal("quality"), label: Title, evidenceParts: parts({ flags: template("count"), articulated: template("count") }) }),
+  rising_frustration: signal("conversation", template("from", "to")),
 });
 export type StruggleSignalsConfig = z.infer<typeof StruggleSignalsConfig>;
 export type StruggleSignalCode = keyof StruggleSignalsConfig;
@@ -64,13 +69,27 @@ export const AgentActivityFile = z.object({
       internalWaitSec: sec,
       switches: sec,
       switchWindowSec: sec,
+      focusMultiple: z.number().min(1),
+      focusComparables: sec,
+      unresolvedQuestions: sec,
+      unresolvedQuestionAgeSec: sec,
+      knowledgeFlags: sec,
+      articulations: sec,
+      moodSteps: sec,
+      moodReadings: z.number().int().min(2),
     }),
     negativeMoods: z.array(z.string().min(1)).min(1),
+    /** Seconds of focus on one chat, by Gold Case category id; default for a chat with no category. */
+    focusBaselines: z.record(sec).refine((b) => typeof b.default === "number", { message: "focusBaselines needs a default" }),
+    /** How evidence names the category of a chat Airis cannot place in one, lower case ("general"). */
+    focusDefaultLabel: z.string().regex(/^[a-z][a-z ]*$/, "focusDefaultLabel is lower case"),
+    questionWords: z.array(z.string().regex(/^[a-z]+$/, "question words are lower case")).min(1),
     signals: StruggleSignalsConfig,
     causes: z.object({ complexity: Title, process_friction: Title, workload: Title, competency_gap: Title }),
     agentNudge: perLevel(Sentence),
     leadNote: perLevel(template("agent")),
     caveat: Sentence,
+    assist: z.object({ why: z.object({ knowledge_gap: Sentence, unresolved_questions: Sentence, help: Sentence }).strict() }),
   }),
   monitoring: z.object({
     caveat: Sentence,
@@ -102,7 +121,7 @@ export type AgentActivityFile = z.infer<typeof AgentActivityFile>;
 /** The report's columns, in order. The API fills exactly these keys. */
 export const REPORT_COLUMNS = [
   "chatId", "customerName", "channel", "agentName", "status", "pendingParty", "createdAt", "endedAt", "closeReason",
-  "effortSec", "focusSec", "activeSec", "inactiveFocusSec", "composeSec", "customerWaitSec", "internalWaitSec", "waitingOnCustomerSec", "queueSec", "escalationSec", "multiAgentSec", "elapsedSec",
+  "effortSec", "focusSec", "activeSec", "inactiveFocusSec", "composeSec", "customerWaitSec", "agentWaitSec", "internalWaitSec", "externalWaitSec", "waitingOnCustomerSec", "queueSec", "escalationSec", "multiAgentSec", "elapsedSec",
   "sessions", "sessionsWithoutResponse", "responses", "struggleLevel", "likelyCause", "signals",
 ] as const;
 

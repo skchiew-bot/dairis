@@ -23,6 +23,7 @@ import {
 } from "./monitoringView";
 import { useMonitoring } from "./useMonitoring";
 import { CooldownEffectiveness } from "./CooldownEffectiveness";
+import { AssistOffers } from "./AssistOffers";
 
 export function Monitoring() {
   const session = useSession();
@@ -98,6 +99,7 @@ function Overview({ o, now, onOpen }: { o: MonitoringOverview; now: number; onOp
       </section>
       <Interactions o={o} title={titles.interactions} now={now} onOpen={onOpen} />
       <CooldownEffectiveness o={o} />
+      <AssistOffers o={o} />
       <div className="q-grid">
         <section className="q-panel" aria-label={titles.channels}>
           <h2>{titles.channels}</h2>

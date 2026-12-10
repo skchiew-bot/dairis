@@ -14,6 +14,8 @@ import { chatAuditTrail } from "../audit/trail.js";
 import { getChatDetail, listChats, scenarioForCustomer } from "../chats/views.js";
 import { findScenario, sessionWorld, worldOfCustomerId } from "../live/world.js";
 import { sessionOf } from "../quality/format.js";
+import { AssistFeedback, AssistFeedbackResponse } from "@dairis/contracts";
+import { recordAssistFeedback } from "../activity/assist.js";
 
 /** Channel family for counting, by keyword: "WhatsApp self-service" → whatsapp, "Survey reply by email" → email, "Facebook comment" → facebook. */
 const CHANNEL_KEYWORDS: [RegExp, string][] = [[/whatsapp/i, "whatsapp"], [/e-?mail/i, "email"], [/live ?chat/i, "live_chat"], [/facebook/i, "facebook"], [/voice|call/i, "voice"], [/self.?service/i, "self_service"]];
@@ -94,13 +96,20 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     return ArticulatorKeepResponse.parse(await ctx.engine.articulatorKeep(chat.id, draftHash, chat.agentId ?? "unassigned"));
   });
 
-  /** Waiting for Agent / Waiting for Customer switch (docs/waiting-switch.md). Audited chat.waiting_set. */
+  /** Waiting switch (docs/waiting-switch.md) with the four pending parties (docs/behavioral-intelligence.md 5.4). Audited chat.waiting_set. */
   app.post<{ Params: { id: string } }>("/v1/chats/:id/waiting", async (req) => {
     const body = parseInput(SetWaiting, req.body);
+    // A note names who an internal or external wait is on; the agent and the customer need none.
+    if (body.note && body.waitingOn !== "internal" && body.waitingOn !== "external") throw new HttpError(400, "A note is only for a wait on an internal team or an external party");
     const chat = mustChat(req.params.id);
-    // Internal and external pending parties arrive with docs/behavioral-intelligence.md 5.4; until then they are refused, never faked.
-    if (body.waitingOn === "internal" || body.waitingOn === "external") throw new HttpError(409, "Waiting on an internal team or an external party is not available yet");
-    return SetWaitingResponse.parse(await ctx.engine.setWaiting(chat.id, body.waitingOn, chat.agentId ?? "unassigned"));
+    return SetWaitingResponse.parse(await ctx.engine.setWaiting(chat.id, body.waitingOn, chat.agentId ?? "unassigned", body.note));
+  });
+
+  /** Proactive assistance (docs/behavioral-intelligence.md 5.8): the agent opened, used or dismissed Airis's offer. Audited airis.assist_feedback. */
+  app.post<{ Params: { id: string } }>("/v1/chats/:id/assist/feedback", async (req) => {
+    const body = parseInput(AssistFeedback, req.body);
+    const chat = mustChat(req.params.id);
+    return AssistFeedbackResponse.parse(await ctx.engine.exclusive(chat.id, () => recordAssistFeedback(ctx, chat.id, body, chat.agentId ?? "unassigned")));
   });
 
   /**

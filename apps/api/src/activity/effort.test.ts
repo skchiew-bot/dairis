@@ -12,10 +12,10 @@ const m = (sender: WaitMessage["sender"], sec: number, tag: string | null = null
 const spans = (i: Partial<WaitInput>) => waitSpans({ firstCustomerAt: at(0), createdAt: at(0), assignedAt: at(30), endedAt: null, messages: [], waitingSets: [], reminderTag: TAG, now: new Date(T0 + 1000_000), ...i });
 const brief = (w: ReturnType<typeof spans>) => w.map((s) => [s.party, (Date.parse(s.from) - T0) / 1000, s.to === null ? null : (Date.parse(s.to) - T0) / 1000]);
 
-/** Customer at 0, assigned at 30, reply at 60, customer at 100, "let me check with billing" at 120, Waiting for Agent at 130, the answer at 400, closed at 500. */
+/** Customer at 0, assigned at 30, reply at 60, customer at 100, "let me check with billing" at 120, Internal Investigation at 130, the answer at 400, closed at 500. */
 const story: Partial<WaitInput> = {
   messages: [m("customer", 0), m("agent", 60), m("customer", 100), m("agent", 120), m("agent", 400)],
-  waitingSets: [{ at: at(130), on: "agent", cleared: false }],
+  waitingSets: [{ at: at(130), on: "internal", cleared: false }],
   endedAt: at(500),
 };
 
@@ -42,13 +42,29 @@ describe("waitSpans", () => {
     expect(brief(w)).toEqual([["queue", 0, 30], ["agent", 30, 110], ["customer", 110, 150], ["agent", 150, 200]]);
   });
 
-  it("an Airis reminder does not end the Waiting for Agent switch, a Kept Warm message does not change the wait", () => {
+  it("Waiting for Agent set by hand stays the agent's wait; an Airis reminder does not end it, a Kept Warm message does not change the wait", () => {
     const w = spans({
       messages: [m("customer", 0), m("agent", 50), m("airis", 200, "Airis to Customer · Reminder 1 of 2, Sent for Chiew"), m("airis", 20, "Airis to Customer · Kept Warm, Sent for Chiew")].sort((a, b) => a.sentAt.localeCompare(b.sentAt)),
       waitingSets: [{ at: at(100), on: "agent", cleared: false }],
       endedAt: at(300),
     });
-    expect(brief(w)).toEqual([["queue", 0, 30], ["agent", 30, 50], ["customer", 50, 100], ["internal", 100, 300]]);
+    expect(brief(w)).toEqual([["queue", 0, 30], ["agent", 30, 50], ["customer", 50, 100], ["agent", 100, 300]]);
+  });
+
+  it("all five parties (docs/behavioral-intelligence.md 5.4): an internal then an external dependency read from the agent's replies, ended by the next agent or customer message", () => {
+    const w = spans({
+      messages: [m("customer", 0), m("agent", 60), m("airis", 150, "Airis to Customer · Reminder 1 of 2, Sent for Chiew"), m("agent", 200), m("customer", 400), m("agent", 450)],
+      // Airis read "let me check with our billing team" at 60 and "the courier will call you" at 200: each switch starts at its reply.
+      waitingSets: [{ at: at(60), on: "internal", cleared: false }, { at: at(200), on: "external", cleared: false }],
+      endedAt: at(600),
+    });
+    expect(brief(w)).toEqual([["queue", 0, 30], ["agent", 30, 60], ["internal", 60, 200], ["external", 200, 400], ["agent", 400, 450], ["customer", 450, 600]]);
+    // No overlap, no gap: each span starts where the one before ended.
+    for (let k = 1; k < w.length; k++) expect(w[k].from).toBe(w[k - 1].to);
+    const e = effortBreakdown({ sessions: [], waits: w, assignedAgentId: "chiew", roleOf: () => "Agent", startAt: at(0), endedAt: at(600), now: new Date(T0 + 1000_000) });
+    expect(e).toMatchObject({ queueSec: 30, agentWaitSec: 80, internalWaitSec: 140, externalWaitSec: 200, customerWaitSec: 420, waitingOnCustomerSec: 150, elapsedSec: 600 });
+    expect(e.agentWaitSec + e.internalWaitSec + e.externalWaitSec).toBe(e.customerWaitSec);
+    expect(e.queueSec + e.customerWaitSec + e.waitingOnCustomerSec).toBe(e.elapsedSec);
   });
 });
 
@@ -102,7 +118,8 @@ describe("effortBreakdown", () => {
   });
 
   it("splits the elapsed time into queue, customer waiting (with internal dependency) and waiting on customer, with no double counting", () => {
-    expect(e).toMatchObject({ queueSec: 30, customerWaitSec: 320, internalWaitSec: 270, waitingOnCustomerSec: 150, elapsedSec: 500 });
+    expect(e).toMatchObject({ queueSec: 30, customerWaitSec: 320, agentWaitSec: 50, internalWaitSec: 270, externalWaitSec: 0, waitingOnCustomerSec: 150, elapsedSec: 500 });
+    expect(e.agentWaitSec + e.internalWaitSec + e.externalWaitSec).toBe(e.customerWaitSec);
     expect(e.queueSec + e.customerWaitSec + e.waitingOnCustomerSec).toBe(e.elapsedSec);
   });
 });

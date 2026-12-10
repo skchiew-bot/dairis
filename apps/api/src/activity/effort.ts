@@ -1,4 +1,4 @@
-import type { EffortBreakdown, WaitSpan } from "@dairis/contracts";
+import type { EffortBreakdown, PendingParty, WaitSpan } from "@dairis/contracts";
 import { computeWait, isCustomerFacing, type WaitMessage } from "../chats/waiting.js";
 import { personTotals, secOf, type DerivedSession } from "./derive.js";
 
@@ -7,10 +7,13 @@ import { personTotals, secOf, type DerivedSession } from "./derive.js";
 /** Roles whose focus on a chat is escalation effort (a Team Lead or QA Reviewer looking in). */
 export const ESCALATION_ROLES = new Set(["Team Lead", "QA Reviewer"]);
 
-/** One chat.waiting_set audit row: the switch as it stood from `at`. cleared: back to the last-message rule. */
+/**
+ * One switch change: a chat.waiting_set audit row (set by hand) or a chat.pending_party_detected row (read by Airis from the agent's
+ * reply, at that reply's time). The switch as it stood from `at`. cleared: back to the last-message rule.
+ */
 export interface WaitingSetRow {
   at: string;
-  on: "agent" | "customer";
+  on: PendingParty;
   cleared: boolean;
 }
 
@@ -31,9 +34,9 @@ export interface WaitInput {
 
 /**
  * The chat's wait timeline. From the first customer message to assignment it is queued; after that, at every moment, it waits on the
- * agent (the last-message rule), on the agent because the agent set Waiting for Agent by hand (internal), or on the customer, exactly as
- * computeWait says with the messages and the switch as they stood then. Nothing after the close. Spans never overlap; the last one runs
- * (to: null) while the chat is open.
+ * agent, an internal team, an external party or the customer, exactly as computeWait says with the messages and the switch as they
+ * stood then (docs/behavioral-intelligence.md 5.4). Waiting for Agent set by hand is still the agent. Nothing after the close. Spans
+ * never overlap; the last one runs (to: null) while the chat is open.
  */
 export function waitSpans(i: WaitInput): WaitSpan[] {
   const startMs = Date.parse(i.firstCustomerAt ?? i.createdAt);
@@ -60,7 +63,7 @@ export function waitSpans(i: WaitInput): WaitSpan[] {
       const waitSet = set && !set.cleared ? { on: set.on, at: set.at, by: "" } : null;
       const w = computeWait({ agentId: "assigned", section: "active" }, upTo, i.reminderTag, waitSet);
       // With no customer-facing message yet, the turn is the agent's (an assigned chat always starts with the customer writing).
-      const party: WaitSpan["party"] = w.waitingOn === "customer" ? "customer" : w.waitingOn === "agent" && w.setAt ? "internal" : "agent";
+      const party: WaitSpan["party"] = w.waitingOn ?? "agent";
       push(party, p, to);
     });
   }

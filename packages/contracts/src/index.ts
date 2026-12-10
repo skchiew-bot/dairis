@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CustomerBurst, SendPauseNext, StruggleAssessment, StruggleCause, StruggleLevel } from "./activity";
-import { AdviceChoice, AssistOffer, DemoSetId, OptimizationAdvice, OptimizationMode, PauseOverride, PauseOverrideReason, PendingSource, ResponseValidation } from "./intelligence";
+import { AdviceChoice, AssistOffer, DemoSetId, GoldCaseRelevance, OptimizationAdvice, OptimizationMode, PauseOverride, PauseOverrideReason, PendingSource, ResponseValidation } from "./intelligence";
 
 export * from "./activity";
 export * from "./intelligence";
@@ -301,7 +301,10 @@ export const ChatSummary = z.object({
   lastCustomerAt: z.string().nullable().default(null),
   /** The customer's average reply time in this chat, in whole seconds (rounded up, at least 1), over their last 3 replies. A reply is a customer message that follows an agent or Airis-to-customer message. Null until there is one. */
   customerReplySec: z.number().int().nonnegative().nullable().default(null),
-  /** Only while waitingOn is agent: ok, overdue (at agentWaitAlertMin), critical (at twice that). Otherwise null. */
+  /**
+   * While waitingOn is agent: ok, overdue (at agentWaitAlertMin), critical (at twice that). While waitingOn is internal or external
+   * (docs/behavioral-intelligence.md 5.4): the same levels counted with the pacing setting dependencyAlertMin. Otherwise null.
+   */
   waitLevel: z.enum(["ok", "overdue", "critical"]).nullable().default(null),
   /** Only while waitingOn is customer and reminders are on. nextAt is the next reminder; closesAt is set once the final reminder is sent. */
   reminders: z.object({ sent: z.number().int().min(0).max(3), of: z.number().int().min(0).max(3), nextAt: z.string().nullable(), closesAt: z.string().nullable() }).nullable().default(null),
@@ -1395,6 +1398,10 @@ export const GoldCaseSummary = z.object({
   latestVersion: z.number().int(),
   /** Approved playbooks that cite it. */
   playbookCount: z.number().int().nonnegative(),
+  /** docs/behavioral-intelligence.md 5.9: the live version's review date (approval date plus reviewAfterDays), ISO date. Null without a live version. */
+  reviewBy: z.string().nullable().default(null),
+  /** The live version is past reviewBy: it is not current and Airis never recommends it until a newer version is approved. Shown as Review Due. */
+  reviewDue: z.boolean().default(false),
 });
 export type GoldCaseSummary = z.infer<typeof GoldCaseSummary>;
 
@@ -1631,6 +1638,8 @@ export const GoldReference = z.object({
   /** "Real Resolved Case · DEMO-102977", "Real QA Reviewed Call · EV-88067" or "Worked Example · Authored, Not a Real Customer Outcome". */
   sourceLabel: z.string(),
   realCase: z.boolean(),
+  /** docs/behavioral-intelligence.md 5.9: how well this case fits the chat, and whether it is current. Only current cases are listed. */
+  relevance: GoldCaseRelevance.nullable().default(null),
 });
 export type GoldReference = z.infer<typeof GoldReference>;
 
@@ -1699,6 +1708,8 @@ export const AgentBrief = z.object({
     .nullable(),
   /** "PB-022:v1" while the recommendation stands; the web app marks the row as new only when this changes. */
   recommendationKey: z.string().nullable(),
+  /** docs/behavioral-intelligence.md 5.9: the most relevant current Gold Case in the agent's scope, with its relevance. Null when none fits. */
+  goldCase: z.object({ id: z.string(), title: z.string(), relevance: GoldCaseRelevance }).nullable().default(null),
 });
 export type AgentBrief = z.infer<typeof AgentBrief>;
 
@@ -1935,7 +1946,16 @@ export const ArticulatorKeepResponse = z.object({ ok: z.literal(true) });
 
 /** POST /v1/chats/{id}/waiting: the agent says whose turn it is. setAt is null when the request matched the last-message rule and cleared the switch. */
 export const SetWaiting = z.object({ waitingOn: z.enum(["agent", "customer", "internal", "external"]), /** internal and external only: who is being waited on. */ note: z.string().trim().max(80).optional() });
-export const SetWaitingResponse = z.object({ chatId: z.string(), waitingOn: z.enum(["agent", "customer", "internal", "external"]), waitingSince: z.string().nullable(), setAt: z.string().nullable() });
+export const SetWaitingResponse = z.object({
+  chatId: z.string(),
+  waitingOn: z.enum(["agent", "customer", "internal", "external"]),
+  waitingSince: z.string().nullable(),
+  setAt: z.string().nullable(),
+  /** docs/behavioral-intelligence.md 5.4: rule when the request cleared the switch, else agent. */
+  waitingSource: PendingSource.nullable().default(null),
+  /** internal and external: who is being waited on (the agent's note, else the default from pending-party.yaml). */
+  waitingNote: z.string().nullable().default(null),
+});
 export type SetWaiting = z.infer<typeof SetWaiting>;
 
 /** On a customer message that shows confusion. explain is the text Explain Simply puts in the reply box. */

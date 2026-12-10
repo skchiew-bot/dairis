@@ -5,7 +5,8 @@ import { stateOf } from "../airis/state.js";
 import { messagesOf } from "./views.js";
 import { keepWarmFollowUp, keepWarmOnQueue } from "./keepWarm.js";
 import { readChatTiming } from "./timing.js";
-import { computeWait, reminderTagPattern, waitLevelOf } from "./waiting.js";
+import { computeWait, reminderTagPattern, waitLevelFor } from "./waiting.js";
+import { readPacingSettings } from "./pacingSettings.js";
 import { assessStruggleChanges } from "../activity/service.js";
 import { runAsSystem } from "../observability/correlation.js";
 
@@ -25,13 +26,14 @@ export function tick(ctx: AppContext, now: Date): Promise<void> {
 
 async function pass(ctx: AppContext, now: Date): Promise<void> {
   const timing = readChatTiming(ctx);
+  const pacing = readPacingSettings(ctx);
   const reminderTag = reminderTagPattern(ctx.scenarios.reminders.tag);
   let seen = announced.get(ctx);
   if (!seen) announced.set(ctx, (seen = new Map()));
 
   for (const chat of ctx.db.select().from(schema.chats).all()) {
     const wait = computeWait(chat, messagesOf(ctx.db, chat.id), reminderTag, stateOf(chat).waitSet);
-    const waitLevel = wait.waitingOn === "agent" && wait.waitingSince ? waitLevelOf(wait.waitingSince, now, timing) : null;
+    const waitLevel = waitLevelFor(wait, now, timing, pacing);
     const key = `${wait.waitingOn}|${waitLevel}`;
     if ((seen.get(chat.id) ?? "null|null") !== key) {
       seen.set(chat.id, key);
