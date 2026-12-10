@@ -54,7 +54,12 @@ async function signIn(id: string) {
   };
 }
 const batch = (sigs: Array<{ kind: FocusSignalKind; chatId: string | null; at: string }>, o: { tabId?: string; surface?: "workbench" | "monitoring" } = {}) => ({ tabId: o.tabId ?? "tab-12345678", surface: o.surface ?? "workbench", signals: sigs });
-const putSettings = (payload: unknown) => app.inject({ method: "PUT", url: "/v1/settings/activity", payload: payload as object });
+/** Settings changes need settings.manage: Rina (Team Lead) makes them. */
+async function putSettings(payload: unknown, as = "rina") {
+  const r = await app.inject({ method: "POST", url: "/v1/auth/demo", payload: { mode: "simulator", agentId: as } });
+  const headers = { authorization: `Bearer ${(r.json() as { token: string }).token}` };
+  return app.inject({ method: "PUT", url: "/v1/settings/activity", headers, payload: payload as object });
+}
 
 describe("POST /v1/activity/signals", () => {
   it("401 without a session, and nothing is stored", async () => {
@@ -370,8 +375,14 @@ describe("GET and PUT /v1/settings/activity", () => {
     await putSettings({ agentNudges: false });
     const rows = audits("settings.updated");
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ actor: "admin", target: "activity.agentNudges" });
-    expect(JSON.parse(rows[0].payload!)).toEqual({ from: true, to: false });
+    expect(rows[0]).toMatchObject({ actor: "rina", target: "activity.agentNudges" });
+    expect(JSON.parse(rows[0].payload!)).toEqual({ area: "activity", before: { agentNudges: true }, after: { agentNudges: false } });
     expect(ActivitySettings.parse((await app.inject("/v1/settings/activity")).json())).toEqual({ trackingEnabled: true, agentNudges: false });
+  });
+
+  it("refuses a change without settings.manage (403 for Chiew, 401 signed out)", async () => {
+    expect((await putSettings({ agentNudges: false }, "chiew")).statusCode).toBe(403);
+    expect((await app.inject({ method: "PUT", url: "/v1/settings/activity", payload: { agentNudges: false } })).statusCode).toBe(401);
+    expect(ActivitySettings.parse((await app.inject("/v1/settings/activity")).json())).toEqual({ trackingEnabled: true, agentNudges: true });
   });
 });

@@ -1,5 +1,6 @@
 import { caseIdFromSubject, customerEmail, MailpitClient, sendMail } from "@dairis/mail";
 import { loadScenarios, type ChatScenario } from "@dairis/scenarios";
+import { randomUUID } from "node:crypto";
 
 /**
  * The chat simulator plays the customers and decides nothing: the API runs all Airis logic.
@@ -120,7 +121,26 @@ export function livePayload(from: string, name: string, id: string, text: string
   return { entry: [{ changes: [{ value: { contacts: [{ wa_id: from, profile: { name } }], messages: [{ id, from, timestamp: String(Math.floor(Date.now() / 1000)), type: "text" as const, text: { body: text } }] } }] }] };
 }
 
+/** The header the API reads (CORRELATION_HEADER in packages/contracts; the simulator does not depend on the contracts package). */
+export const CORRELATION_HEADER = "x-correlation-id";
+
+/** One id per call to the API. The simulator is background work, not a person, so its ids start with sys- (docs/behavioral-intelligence.md section 10). */
+export const simulatorCorrelationId = () => `sys-sim-${randomUUID()}`;
+
+/** fetch with a fresh correlation id on every call to the API. Calls to other hosts (Mailpit) are left as they are. */
+export function correlatedFetch(api: string, base: typeof fetch = globalThis.fetch): typeof fetch {
+  return (input, init = {}) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (!url.startsWith(api)) return base(input, init);
+    const headers = new Headers(init.headers);
+    headers.set(CORRELATION_HEADER, simulatorCorrelationId());
+    return base(input, { ...init, headers });
+  };
+}
+
 export function createSimulator(opts: SimulatorOptions) {
+  // Every API call below goes through this fetch, so each post carries its own correlation id.
+  const fetch = correlatedFetch(opts.apiUrl.replace(/\/$/, ""));
   const t: SimTimings = { ...DEFAULT_TIMINGS, ...opts.timings };
   const scenarios = loadScenarios().chats;
   const log = opts.log ?? (() => undefined);

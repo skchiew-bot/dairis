@@ -1,15 +1,15 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
-import { eq } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
 import { schema } from "@dairis/db";
 import { ReplyConsolidationSettings, ReplyConsolidationSettingsUpdate, ChatTimingSettings, ChatTimingSettingsUpdate, DisplaySettings, DisplaySettingsUpdate } from "@dairis/contracts";
-import { writeAudit } from "../audit/index.js";
+import { recordSettingChange, settingsHistory } from "../audit/settings.js";
+import { requirePermission } from "../auth/permissions.js";
 import type { AppContext } from "../context.js";
 import { parseInput } from "../http.js";
-import { tokenFromCookie } from "../auth/sessions.js";
 import { readChatTiming, TIMING_KEYS, TIMING_PREFIX } from "../chats/timing.js";
 import { RC_PREFIX, readReplySettings, settingsUpdateKeys } from "../replies/settings.js";
 import { HttpError } from "../context.js";
 import { nextStepDefault } from "../airis/nextStep.js";
+import { signedIn } from "../gold/people.js";
 
 const KEYS = ["blinkEnabled", "apiActivityVisible", "turnArrowsAnimated", "nextStepCheck"] as const;
 
@@ -25,53 +25,51 @@ function readSettings(ctx: AppContext) {
   return DisplaySettings.parse({ blinkEnabled: read("blinkEnabled"), apiActivityVisible: read("apiActivityVisible"), turnArrowsAnimated: read("turnArrowsAnimated"), nextStepCheck: read("nextStepCheck") });
 }
 
-/** The signed-in agent if the request carries a session (Bearer token, cookie or ?token=), else null. */
-function signedInAgent(ctx: AppContext, req: FastifyRequest): string | null {
-  const bearer = req.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
-  const token = bearer ?? (req.query as { token?: string } | undefined)?.token ?? tokenFromCookie(req.headers.cookie);
-  return ctx.sessions.get(token)?.agentId ?? null;
-}
-
+/**
+ * Settings. Anyone may read them. Every change needs settings.manage (the Team Lead): requirePermission answers 401 without a session
+ * and 403 without the permission, before the body is read. Each changed key writes one settings.updated { area, before, after } row.
+ * A new settings route that changes a value must call requirePermission(ctx, req, "settings.manage") and recordSettingChange too.
+ */
 export async function settingsRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get("/v1/settings", async () => readSettings(ctx));
 
   app.put("/v1/settings", async (req) => {
+    const actor = requirePermission(ctx, req, "settings.manage").id;
     const next = parseInput(DisplaySettingsUpdate, req.body);
     const before = readSettings(ctx);
-    const actor = signedInAgent(ctx, req) ?? "admin";
     for (const key of KEYS) {
       const to = next[key];
       if (to === undefined) continue;
       ctx.db.insert(schema.settings).values({ key, value: String(to) }).onConflictDoUpdate({ target: schema.settings.key, set: { value: String(to) } }).run();
-      if (to !== before[key]) writeAudit(ctx.db, { actor, action: "settings.updated", target: key, payload: { from: before[key], to } });
+      if (to !== before[key]) recordSettingChange(ctx, { actor, area: "display", key, before: before[key], after: to });
     }
     return readSettings(ctx);
   });
 
-  /** Chat timing (reminders, auto-close, the agent wait alert). Same access as /v1/settings. Values sit in the settings table under "chatTiming.". */
+  /** Chat timing (reminders, auto-close, the agent wait alert). Values sit in the settings table under "chatTiming.". */
   app.get("/v1/settings/chat-timing", async () => ChatTimingSettings.parse(readChatTiming(ctx)));
 
   app.put("/v1/settings/chat-timing", async (req) => {
+    const actor = requirePermission(ctx, req, "settings.manage").id;
     const next = parseInput(ChatTimingSettingsUpdate, req.body);
     const before = readChatTiming(ctx);
-    const actor = signedInAgent(ctx, req) ?? "admin";
     for (const key of TIMING_KEYS) {
       const to = next[key];
       if (to === undefined) continue;
       const stored = TIMING_PREFIX + key;
       ctx.db.insert(schema.settings).values({ key: stored, value: String(to) }).onConflictDoUpdate({ target: schema.settings.key, set: { value: String(to) } }).run();
-      if (to !== before[key]) writeAudit(ctx.db, { actor, action: "settings.updated", target: stored, payload: { from: before[key], to } });
+      if (to !== before[key]) recordSettingChange(ctx, { actor, area: "chat-timing", key, storedKey: stored, before: before[key], after: to });
     }
     return ChatTimingSettings.parse(readChatTiming(ctx));
   });
 
-  /** Reply consolidation (docs/reply-consolidation.md section 8). Same access as /v1/settings. Each changed key is audited settings.updated. */
+  /** Reply consolidation (docs/reply-consolidation.md section 8). Each changed key is audited settings.updated. */
   app.get("/v1/settings/reply-consolidation", async () => ReplyConsolidationSettings.parse(readReplySettings(ctx)));
 
   app.put("/v1/settings/reply-consolidation", async (req) => {
+    const actor = requirePermission(ctx, req, "settings.manage").id;
     const next = parseInput(ReplyConsolidationSettingsUpdate, req.body);
     const before = readReplySettings(ctx);
-    const actor = signedInAgent(ctx, req) ?? "admin";
     const merged = { ...before, ...next };
     // Exceptions and queues are merged by kind and queue name, so a request can change one of them.
     if (next.exceptions) {
@@ -90,8 +88,14 @@ export async function settingsRoutes(app: FastifyInstance, ctx: AppContext) {
       const to = merged[key];
       if (JSON.stringify(to) === JSON.stringify(before[key])) continue;
       ctx.db.insert(schema.settings).values({ key: RC_PREFIX + key, value: JSON.stringify(to) }).onConflictDoUpdate({ target: schema.settings.key, set: { value: JSON.stringify(to) } }).run();
-      writeAudit(ctx.db, { actor, action: "settings.updated", target: RC_PREFIX + key, payload: { from: before[key], to } });
+      recordSettingChange(ctx, { actor, area: "reply-consolidation", key, storedKey: RC_PREFIX + key, before: before[key], after: to });
     }
     return ReplyConsolidationSettings.parse(readReplySettings(ctx));
+  });
+
+  /** Configuration history: every settings.updated row, newest first, at most 100. Needs a signed-in session. */
+  app.get("/v1/settings/history", async (req) => {
+    signedIn(ctx, req);
+    return settingsHistory(ctx);
   });
 }

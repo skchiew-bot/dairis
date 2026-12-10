@@ -7,6 +7,7 @@ import { keepWarmFollowUp, keepWarmOnQueue } from "./keepWarm.js";
 import { readChatTiming } from "./timing.js";
 import { computeWait, reminderTagPattern, waitLevelOf } from "./waiting.js";
 import { assessStruggleChanges } from "../activity/service.js";
+import { runAsSystem } from "../observability/correlation.js";
 
 /** What the scheduler last announced for each chat, per app (the API process keeps it in memory; a restart only repeats an event). */
 const announced = new WeakMap<AppContext, Map<string, string>>();
@@ -16,8 +17,13 @@ const announced = new WeakMap<AppContext, Map<string, string>>();
  *  1. Publishes chat.waiting_changed for every chat whose waitingOn or waitLevel changed since the last pass.
  *  2. Sends the next reminder, or closes with no_response, for chats waiting on the customer (at most one action per chat per pass).
  * All state that matters (reminder count, close time, quiet flag) is in chats.state, so a restart loses nothing.
+ * Each pass runs under its own sys- correlation id, so the audit rows and AI calls of one pass can be traced together.
  */
-export async function tick(ctx: AppContext, now: Date): Promise<void> {
+export function tick(ctx: AppContext, now: Date): Promise<void> {
+  return runAsSystem(() => pass(ctx, now));
+}
+
+async function pass(ctx: AppContext, now: Date): Promise<void> {
   const timing = readChatTiming(ctx);
   const reminderTag = reminderTagPattern(ctx.scenarios.reminders.tag);
   let seen = announced.get(ctx);

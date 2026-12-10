@@ -3,6 +3,7 @@ import { stageConfidences, type ChatScenario, type GoldFile, type LiveFile, type
 import { caseCheckFromScenario } from "../airis/caseCheck.js";
 import { airisOf, DEFAULTS, parseHandover, scriptedBlock } from "../airis/scripts.js";
 import { costRm } from "./prices.js";
+import { mockPromptVersion } from "./prompts.js";
 
 /** The system prompt shared by every chat task, in tokens: the stable part of a call is this plus the conversation summary. */
 export const STABLE_PROMPT_TOKENS = 110;
@@ -83,6 +84,7 @@ export class MockAirisModel implements AirisModel {
       tokensCached,
       costRm: costRm(this.model, tokensIn, tokensOut, tokensCached),
       latencyMs: 35 + Math.round((tokensIn + tokensOut) / 10),
+      promptVersion: mockPromptVersion(task, input),
     };
   }
 

@@ -3,10 +3,10 @@ import { schema } from "@dairis/db";
 import { ActivitySettings, ActivitySettingsUpdate, PostActivitySignals, PostActivitySignalsResponse } from "@dairis/contracts";
 import type { AppContext } from "../context.js";
 import { parseInput } from "../http.js";
-import { writeAudit } from "../audit/index.js";
 import { signedIn } from "../gold/people.js";
 import { sessionWorld } from "../live/world.js";
-import { tokenOf } from "../auth/sessions.js";
+import { requirePermission } from "../auth/permissions.js";
+import { recordSettingChange } from "../audit/settings.js";
 import { recordSignals } from "../activity/service.js";
 import { ACTIVITY_KEYS, ACTIVITY_PREFIX, readActivitySettings } from "../activity/settings.js";
 
@@ -31,19 +31,19 @@ export async function activityRoutes(app: FastifyInstance, ctx: AppContext) {
     return PostActivitySignalsResponse.parse(await recordSignals(ctx, person.id, sessionWorld(ctx, req), body));
   });
 
-  /** Tracking and agent nudges (administrator). Same access as the other settings routes; each changed key is audited settings.updated. */
+  /** Tracking and agent nudges. PUT needs settings.manage; each changed key is audited settings.updated { area: "activity", before, after }. */
   app.get("/v1/settings/activity", async () => ActivitySettings.parse(readActivitySettings(ctx)));
 
   app.put("/v1/settings/activity", async (req) => {
+    const actor = requirePermission(ctx, req, "settings.manage").id;
     const next = parseInput(ActivitySettingsUpdate, req.body);
     const before = readActivitySettings(ctx);
-    const actor = ctx.sessions.get(tokenOf(req))?.agentId ?? "admin";
     for (const key of ACTIVITY_KEYS) {
       const to = next[key];
       if (to === undefined) continue;
       const stored = ACTIVITY_PREFIX + key;
       ctx.db.insert(schema.settings).values({ key: stored, value: String(to) }).onConflictDoUpdate({ target: schema.settings.key, set: { value: String(to) } }).run();
-      if (to !== before[key]) writeAudit(ctx.db, { actor, action: "settings.updated", target: stored, payload: { from: before[key], to } });
+      if (to !== before[key]) recordSettingChange(ctx, { actor, area: "activity", key, storedKey: stored, before: before[key], after: to });
     }
     return ActivitySettings.parse(readActivitySettings(ctx));
   });

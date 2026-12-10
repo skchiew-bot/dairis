@@ -4,13 +4,16 @@ import { schema as tables } from "@dairis/db";
 import type { ChatScenario, GoldFile, LiveFile, SurveyFile } from "@dairis/scenarios";
 import { writeAudit } from "../audit/index.js";
 import type { AppEnv, Db } from "../context.js";
-import { runWithEscalation } from "./escalation.js";
+import { runWithEscalation, type EscalationOutcome } from "./escalation.js";
 import { AnthropicAirisModel, ANTHROPIC_DEFAULT_BASE_URL, ANTHROPIC_DEFAULT_MODEL, ANTHROPIC_DEFAULT_REFERENCE_MODEL } from "./anthropic.js";
 import { MockAirisModel } from "./mock.js";
 import { OpenAiAirisModel, OPENAI_DEFAULT_BASE_URL, OPENAI_DEFAULT_MODEL, OPENAI_DEFAULT_REFERENCE_MODEL } from "./openai.js";
 import { setUsdToMyr } from "./prices.js";
-import type { AirisModel, AirisRoute, AirisTask } from "./types.js";
+import type { AirisModel, AirisRoute, AirisRunResult, AirisTask } from "./types.js";
 import { worldOfChatId } from "../live/world.js";
+import { currentCorrelationId } from "../observability/correlation.js";
+import { mockPromptVersion, promptVersion } from "./prompts.js";
+import { ProviderError } from "./real.js";
 
 export const DEFAULT_THRESHOLD = 0.8;
 
@@ -141,27 +144,25 @@ export class AiService {
 
   /** LM4: a result served from the cache. No model call: one ai_usage row with cache_hit and no tokens, and audit ai.cache_hit. */
   recordCacheHit(task: AirisTask, meta: RunMeta & { version: number }) {
-    this.db.insert(tables.aiUsage).values({ id: `use-${randomUUID()}`, evaluationId: null, task, provider: this.provider, model: this.models.primary.model, tokensIn: 0, tokensOut: 0, transcriptionMin: 0, costRm: 0, at: new Date().toISOString(), chatId: meta.chatId ?? null, tokensCached: 0, fullHistoryTokensEst: meta.fullHistoryTokensEst ?? null, cacheHit: true }).run();
+    this.db.insert(tables.aiUsage).values({ id: `use-${randomUUID()}`, evaluationId: null, task, provider: this.provider, model: this.models.primary.model, tokensIn: 0, tokensOut: 0, transcriptionMin: 0, costRm: 0, at: new Date().toISOString(), chatId: meta.chatId ?? null, tokensCached: 0, fullHistoryTokensEst: meta.fullHistoryTokensEst ?? null, cacheHit: true, correlationId: currentCorrelationId(), promptVersion: null, latencyMs: 0 }).run();
     writeAudit(this.db, { actor: meta.actor ?? "airis", action: "ai.cache_hit", target: meta.chatId ?? null, payload: { task, version: meta.version } });
   }
 
+  /**
+   * Runs one task with escalation and meters every model call as it was made: one ai_usage row (with the correlation id, the prompt
+   * version and the latency) and one ai.call audit row each. A call that throws (a provider error, a timeout, a broken fake) is metered
+   * too, with its error class only (never the message, the key or the prompt), and the error is thrown on so the caller's fallback runs.
+   */
   async run<T>(task: AirisTask, input: unknown, schema: z.ZodType<T>, meta: RunMeta = {}): Promise<AiOutcome<T>> {
     const ewallet = !!meta.chatId && worldOfChatId(this.db, meta.chatId) === "ewallet";
     const models = ewallet && this.live ? this.live : this.models;
     const prepared = ewallet && this.enrich ? this.enrich(task, input, meta.chatId!) : input;
-    const out = await runWithEscalation(models.primary, models.reference, task, prepared, schema, this.threshold);
-    const at = new Date().toISOString();
-    for (const c of out.calls) {
-      this.db
-        .insert(tables.aiUsage)
-        .values({ id: `use-${randomUUID()}`, evaluationId: meta.evaluationId ?? null, task, provider: c.model.provider, model: c.result.model, tokensIn: c.result.tokensIn, tokensOut: c.result.tokensOut, transcriptionMin: 0, costRm: c.result.costRm, at, chatId: meta.chatId ?? null, tokensCached: c.result.tokensCached ?? 0, fullHistoryTokensEst: meta.fullHistoryTokensEst ?? null, cacheHit: false })
-        .run();
-      writeAudit(this.db, {
-        actor: meta.actor ?? "airis",
-        action: "ai.call",
-        target: meta.chatId ?? meta.evaluationId ?? null,
-        payload: { task, provider: c.model.provider, model: c.result.model, confidence: c.result.confidence, tokensIn: c.result.tokensIn, tokensOut: c.result.tokensOut, ...(c.result.tokensCached ? { tokensCached: c.result.tokensCached } : {}), costRm: c.result.costRm, latencyMs: c.result.latencyMs, ...(c.result.note ? { note: c.result.note } : {}), route: c === out.calls.at(-1) ? out.route : "escalated" },
-      });
+    const made: MadeCall[] = [];
+    let out: EscalationOutcome<T> | undefined;
+    try {
+      out = await runWithEscalation(metered(models.primary, made), metered(models.reference, made), task, prepared, schema, this.threshold);
+    } finally {
+      this.meter(task, prepared, meta, made, out?.route);
     }
     return {
       output: out.result.output,
@@ -171,6 +172,71 @@ export class AiService {
       calls: out.calls.map((c) => ({ provider: c.model.provider, model: c.result.model, confidence: c.result.confidence, tokensIn: c.result.tokensIn, tokensOut: c.result.tokensOut, costRm: c.result.costRm })),
     };
   }
+
+  /** One ai_usage row and one ai.call audit row per call made, in order. The last answered call carries the route; earlier ones were escalated. */
+  private meter(task: AirisTask, input: unknown, meta: RunMeta, made: MadeCall[], finalRoute: AirisRoute | undefined) {
+    const at = new Date().toISOString();
+    const correlationId = currentCorrelationId();
+    made.forEach((c, n) => {
+      const r = c.result;
+      const version = r?.promptVersion ?? (c.model.provider === "mock" ? mockPromptVersion(task, input) : promptVersion(task, input));
+      // A real provider that answered with its safe fallback (timeout, HTTP error, unusable JSON) reports a fixed code in note: a failure too.
+      const error = c.error ?? r?.note ?? null;
+      const model = r?.model ?? c.model.model;
+      const latencyMs = Math.max(0, Math.round(c.latencyMs));
+      this.db
+        .insert(tables.aiUsage)
+        .values({ id: `use-${randomUUID()}`, evaluationId: meta.evaluationId ?? null, task, provider: c.model.provider, model, tokensIn: r?.tokensIn ?? 0, tokensOut: r?.tokensOut ?? 0, transcriptionMin: 0, costRm: r?.costRm ?? 0, at, chatId: meta.chatId ?? null, tokensCached: r?.tokensCached ?? 0, fullHistoryTokensEst: meta.fullHistoryTokensEst ?? null, cacheHit: false, correlationId, promptVersion: version, latencyMs })
+        .run();
+      const route = !r ? "failed" : n === made.length - 1 && finalRoute ? finalRoute : "escalated";
+      writeAudit(this.db, {
+        actor: meta.actor ?? "airis",
+        action: "ai.call",
+        target: meta.chatId ?? meta.evaluationId ?? null,
+        payload: r
+          ? { task, provider: c.model.provider, model, confidence: r.confidence, tokensIn: r.tokensIn, tokensOut: r.tokensOut, ...(r.tokensCached ? { tokensCached: r.tokensCached } : {}), costRm: r.costRm, latencyMs, promptVersion: version, ...(r.note ? { note: r.note } : {}), ...(error ? { error } : {}), route }
+          : { task, provider: c.model.provider, model, tokensIn: 0, tokensOut: 0, costRm: 0, latencyMs, promptVersion: version, error, route },
+      });
+    });
+  }
+}
+
+/** A model call as it was made: its result, or the class of the error it threw, and how long it took. */
+interface MadeCall {
+  model: AirisModel;
+  result?: AirisRunResult<unknown>;
+  error?: string;
+  latencyMs: number;
+}
+
+/** Wraps a model so every call is recorded in made as it happens, including one that throws (which still throws). */
+function metered(m: AirisModel, made: MadeCall[]): AirisModel {
+  return {
+    provider: m.provider,
+    model: m.model,
+    async run<U>(task: AirisTask, input: unknown, schema: z.ZodType<U>): Promise<AirisRunResult<U>> {
+      const started = Date.now();
+      try {
+        const result = await m.run(task, input, schema);
+        made.push({ model: m, result, latencyMs: result.latencyMs ?? Date.now() - started });
+        return result;
+      } catch (err) {
+        made.push({ model: m, error: errorClass(err), latencyMs: Date.now() - started });
+        throw err;
+      }
+    },
+  };
+}
+
+/** Why a model call failed, as a short fixed word: the provider's code (http_500, timeout), else the error's class name. Never its message, which could hold a key or the prompt. */
+export function errorClass(err: unknown): string {
+  if (err instanceof ProviderError) return err.code;
+  const name = (err as { name?: unknown } | null)?.name;
+  if (name === "TimeoutError" || name === "AbortError") return "timeout";
+  const safe = (v: unknown) => typeof v === "string" && /^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(v);
+  if (safe(name)) return name as string;
+  const ctor = (err as object | null)?.constructor?.name;
+  return safe(ctor) ? (ctor as string) : "error";
 }
 
 export function thresholdFrom(env: AppEnv): number {

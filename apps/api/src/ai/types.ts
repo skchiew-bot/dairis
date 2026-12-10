@@ -19,6 +19,8 @@ export interface AirisRunResult<T> {
   tokensCached?: number;
   /** Why the result is low confidence when a real provider could not answer (a fixed code such as timeout or invalid_json). Never provider text. */
   note?: string;
+  /** The version of the task's prompt (prompts.ts promptVersion; the Mock reports mock-<hash>). The AI service fills it in when a provider leaves it out. */
+  promptVersion?: string;
 }
 
 /** The one interface every provider (mock, openai, anthropic) implements. The key stays in the API process. */

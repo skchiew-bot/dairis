@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { costRm, ensurePriced } from "./prices.js";
-import { envelopeSchema, normalizeOutput, systemPromptFor } from "./prompts.js";
+import { envelopeSchema, normalizeOutput, promptVersion, systemPromptFor } from "./prompts.js";
 import type { AirisModel, AirisRunResult, AirisTask } from "./types.js";
 
 export interface RealModelOptions {
@@ -97,6 +97,7 @@ export abstract class RealAirisModel implements AirisModel {
       tokensCached: cachedTokens,
       costRm: costRm(this.model, tokensIn, tokensOut, cachedTokens),
       latencyMs: Date.now() - started,
+      promptVersion: promptVersion(task, input),
       ...(note ? { note } : {}),
     });
 

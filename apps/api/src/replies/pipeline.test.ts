@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { ChatDetail, SendMessageResponse, type Event } from "@dairis/contracts";
 import { schema } from "@dairis/db";
-import { makeTestApp, PHONES, waPayload } from "../testing.js";
+import { bearerFor, makeTestApp, PHONES, waPayload } from "../testing.js";
 import { tick } from "../chats/scheduler.js";
 import type { App } from "../app.js";
 import { costRm } from "../ai/prices.js";
@@ -80,7 +80,7 @@ describe("greeting-only (FR2)", () => {
 
   it("block mode refuses the greeting, even with sendAnyway", async () => {
     await start();
-    const put = await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { greetingMode: "block" } });
+    const put = await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { greetingMode: "block" }, headers: await bearerFor(app) });
     expect(put.statusCode).toBe(200);
     const r = await send("Hi Nadia!", 0, { sendAnyway: true });
     expect(r.consolidation).toMatchObject({ status: "greeting_blocked", title: "Greeting Only · Blocked" });
@@ -222,7 +222,7 @@ describe("hold, merge and delivery", () => {
 
   it("an exception switched off in Settings is merged like any reply", async () => {
     await start();
-    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { exceptions: [{ kind: "link", label: "Link", enabled: false, patterns: ["https://"] }] } });
+    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { exceptions: [{ kind: "link", label: "Link", enabled: false, patterns: ["https://"] }] }, headers: await bearerFor(app) });
     const r = await send("Details: https://example.test/roam", 0);
     expect(r.consolidation?.status).toBe("held");
   });
@@ -352,7 +352,8 @@ describe("settings (section 8)", () => {
   it("returns the defaults, validates, merges queues and exceptions, and audits each changed key", async () => {
     const get = async () => (await app.inject("/v1/settings/reply-consolidation")).json();
     expect(await get()).toMatchObject({ greetingMode: "warn", holdSeconds: 10, waitingNoteMaxHoldSeconds: 45, debounceSeconds: 2, retentionDays: 2555, devCostRm: 8000, runningCostRmPerMonth: 150 });
-    const put = (payload: unknown) => app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: payload as object });
+    const rina = await bearerFor(app);
+    const put = (payload: unknown) => app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: payload as object, headers: rina });
     for (const bad of [{ holdSeconds: 2 }, { holdSeconds: 31 }, { waitingNoteMaxHoldSeconds: 9 }, { debounceSeconds: 6 }, { greetingMode: "off" }, { retentionDays: 5 }, { devCostRm: -1 }, { holdSeconds: 30, waitingNoteMaxHoldSeconds: 20 }, { queues: [{ queue: "Nowhere", enabled: true }] }, { exceptions: [{ kind: "link", label: "Link", enabled: true, patterns: [""] }] }]) expect((await put(bad)).statusCode, JSON.stringify(bad)).toBe(400);
     const ok = await put({ holdSeconds: 15, queues: [{ queue: "Kirana Care BM", enabled: false }], devCostRm: 20000 });
     expect(ok.statusCode).toBe(200);
@@ -367,7 +368,7 @@ describe("settings (section 8)", () => {
 
   it("honours the hold timer setting", async () => {
     await start();
-    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { holdSeconds: 20, waitingNoteMaxHoldSeconds: 30 } });
+    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { holdSeconds: 20, waitingNoteMaxHoldSeconds: 30 }, headers: await bearerFor(app) });
     const r = await send("Asia Roam is RM 38.", 0);
     expect(r.consolidation!.hold!.dueAt).toBe(at(20).toISOString());
   });

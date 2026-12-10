@@ -17,8 +17,8 @@ const TOGGLES: { key: keyof ActivitySettings; label: string; caption: string }[]
   },
 ];
 
-/** Agent Activity card: GET and PUT /v1/settings/activity. Each switch saves at once; the API audits the change. */
-export function AgentActivity() {
+/** Agent Activity card: GET and PUT /v1/settings/activity. Each switch saves at once; the API audits the change. readOnly: the values show, nothing can be changed. */
+export function AgentActivity({ readOnly = false }: { readOnly?: boolean }) {
   const s = useActivitySettings();
   const [busy, setBusy] = useState<keyof ActivitySettings | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +43,7 @@ export function AgentActivity() {
           <p style={{ margin: 0, color: "var(--ink-muted)", fontSize: 14 }}>Focus is what was on screen; active handling is what was done. Neither is a performance score · Administrator setting</p>
           {TOGGLES.map((t) => (
             <div key={t.key} data-setting={t.key} style={{ display: "flex", flexDirection: "column", gap: 4, opacity: busy === t.key ? 0.6 : 1 }}>
-              <Toggle label={t.label} checked={s.data![t.key]} onChange={(on) => { if (!busy) void change(t.key, on); }} />
+              <Toggle label={t.label} checked={s.data![t.key]} disabled={readOnly} onChange={(on) => { if (!busy && !readOnly) void change(t.key, on); }} />
               <span style={{ fontSize: 13, color: "var(--ink-muted)", paddingLeft: 54 }}>{t.caption}</span>
             </div>
           ))}

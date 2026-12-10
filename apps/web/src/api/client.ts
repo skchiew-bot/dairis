@@ -15,6 +15,7 @@ import {
   type EvaluationListQuery, type ReviewSubmission, type SendSurvey, type StartEvaluation,
   type ArticulateRequest, type AccountSearch, type AddInquiry, type ChatAction, type CloseChat,  type RevealField, type SendMessage, type SetAgentStatus, type DemoSignIn, type LiveSignIn, type Intervention, type WhatsAppWebhook,
 } from "@dairis/contracts";
+import { CORRELATION_HEADER } from "@dairis/contracts";
 import { getSession } from "./session";
 import { recordCall, redact, shortBody } from "./lastCall";
 
@@ -26,23 +27,36 @@ export type ApiResult<T> =
 /** keepalive: the request may outlive the page (page hide). quiet: kept off the API bar (background calls every few seconds). */
 type Opts<S extends z.ZodTypeAny> = { method?: string; body?: unknown; schema: S; keepalive?: boolean; quiet?: boolean };
 
+/** A fresh correlation id for one call (docs/behavioral-intelligence.md section 10). The API keeps it on every audit row and AI call the call causes. */
+export function newCorrelationId(): string {
+  const c = globalThis.crypto as Crypto | undefined;
+  const id = typeof c?.randomUUID === "function" ? c.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  return `web-${id}`;
+}
+
+/** The id the API answered with (its own when it replaced ours), else the one sent. */
+const answeredId = (res: Response, sent: string) => res.headers?.get?.(CORRELATION_HEADER) ?? sent;
+
 async function call<S extends z.ZodTypeAny>(path: string, { method = "GET", body, schema, keepalive, quiet = false }: Opts<S>): Promise<ApiResult<z.infer<S>>> {
-  const headers: Record<string, string> = {};
+  const correlationId = newCorrelationId();
+  const headers: Record<string, string> = { [CORRELATION_HEADER]: correlationId };
   if (body !== undefined) headers["content-type"] = "application/json";
   const token = getSession()?.token;
   if (token) headers.authorization = `Bearer ${token}`;
   const shown = body === undefined ? path : `${path} ${shortBody(redact(body), 80)}`;
   let status = 0;
   let json: unknown;
+  let answered = correlationId;
   try {
     const res = await fetch(path, { method, headers, credentials: "same-origin", body: body === undefined ? undefined : JSON.stringify(body), ...(keepalive ? { keepalive: true } : {}) });
     status = res.status;
+    answered = answeredId(res, correlationId);
     json = await res.json().catch(() => undefined);
   } catch {
-    if (!quiet) recordCall({ method, path: shown, body: "Airis API is not reachable" });
+    if (!quiet) recordCall({ method, path: shown, body: "Airis API is not reachable", correlationId });
     return { ok: false, status: 0, error: "The Airis API is not reachable.", unavailable: false };
   }
-  if (!quiet) recordCall({ method, path: shown, status, body: shortBody(redact(json)) });
+  if (!quiet) recordCall({ method, path: shown, status, body: shortBody(redact(json)), correlationId: answered });
   if (status >= 200 && status < 300) {
     const parsed = schema.safeParse(json);
     if (parsed.success) return { ok: true, status, data: parsed.data };
@@ -172,9 +186,10 @@ export const listWaServiceMessages = (q: Record<string, string | number | undefi
 export async function downloadWaCsv(kind: "interventions" | "llm-calls" | "service-messages" | "roi", q: Record<string, string | number | undefined> = {}): Promise<{ ok: boolean; error?: string }> {
   const token = getSession()?.token;
   const path = `/v1/whatsapp-cost/export/${kind}.csv${query(q)}`;
+  const correlationId = newCorrelationId();
   try {
-    const res = await fetch(path, { headers: token ? { authorization: `Bearer ${token}` } : {} });
-    recordCall({ method: "GET", path, status: res.status, body: "CSV" });
+    const res = await fetch(path, { headers: { [CORRELATION_HEADER]: correlationId, ...(token ? { authorization: `Bearer ${token}` } : {}) } });
+    recordCall({ method: "GET", path, status: res.status, body: "CSV", correlationId: answeredId(res, correlationId) });
     if (!res.ok) return { ok: false, error: `Export failed (${res.status}).` };
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement("a");

@@ -23,8 +23,8 @@ const toForm = (s: ReplyConsolidationSettings): Form => ({
   queues: s.queues.map((q) => ({ ...q })),
 });
 
-/** Reply Consolidation card: GET and PUT /v1/settings/reply-consolidation. The API validates; its 400 message is shown as it is. */
-export function ReplyConsolidation() {
+/** Reply Consolidation card: GET and PUT /v1/settings/reply-consolidation. The API validates; its 400 message is shown as it is. readOnly: the values show, nothing can be changed. */
+export function ReplyConsolidation({ readOnly = false }: { readOnly?: boolean }) {
   const [saved, setSaved] = useState<ReplyConsolidationSettings | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "unavailable">("loading");
@@ -39,7 +39,7 @@ export function ReplyConsolidation() {
   }, []);
 
   const save = async () => {
-    if (!saved || !form) return;
+    if (!saved || !form || readOnly) return;
     setBusy(true); setError(null); setNote(null);
     const body: Record<string, unknown> = { greetingMode: form.greetingMode };
     for (const f of FIELDS) body[f.key] = form.nums[f.key].trim() === "" ? Number.NaN : Number(form.nums[f.key]);
@@ -63,7 +63,7 @@ export function ReplyConsolidation() {
             <legend style={{ fontWeight: 700, padding: 0, marginBottom: 4 }}>Greeting-Only Mode</legend>
             <div role="radiogroup" aria-label="Greeting-Only Mode" style={{ display: "flex", gap: 8 }}>
               {(["warn", "block"] as const).map((m) => (
-                <button key={m} type="button" role="radio" aria-checked={form.greetingMode === m} onClick={() => setForm({ ...form, greetingMode: m })}
+                <button key={m} type="button" role="radio" aria-checked={form.greetingMode === m} disabled={readOnly} onClick={() => setForm({ ...form, greetingMode: m })}
                   style={{ minHeight: 40, padding: "0 20px", borderRadius: 999, border: "1.5px solid var(--purple)", fontSize: 15, fontWeight: 600, background: form.greetingMode === m ? "var(--purple)" : "#fff", color: form.greetingMode === m ? "#fff" : "var(--purple)" }}>
                   {m === "warn" ? "Warn" : "Block"}
                 </button>
@@ -75,7 +75,7 @@ export function ReplyConsolidation() {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: "12px 24px" }}>
             {FIELDS.map((f) => (
               <label key={f.key} style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                <input type="number" aria-label={f.label} step={f.step} value={form.nums[f.key]} onChange={(e) => setForm({ ...form, nums: { ...form.nums, [f.key]: e.target.value } })} style={input} />
+                <input type="number" aria-label={f.label} step={f.step} value={form.nums[f.key]} disabled={readOnly} readOnly={readOnly} onChange={(e) => setForm({ ...form, nums: { ...form.nums, [f.key]: e.target.value } })} style={input} />
                 <span style={{ display: "flex", flexDirection: "column", flex: "1 1 0", minWidth: 0 }}>
                   <span style={{ fontWeight: 600, fontSize: 15 }}>{f.label}</span>
                   <span style={{ fontSize: 13, color: "var(--ink-muted)" }}>{f.hint}</span>
@@ -90,8 +90,8 @@ export function ReplyConsolidation() {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 12 }}>
               {form.exceptions.map((e, i) => (
                 <div key={e.kind} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 10, display: "flex", flexDirection: "column", gap: 6 }}>
-                  <Toggle label={e.label} checked={e.enabled} onChange={(on) => setForm({ ...form, exceptions: form.exceptions.map((x, j) => (j === i ? { ...x, enabled: on } : x)) })} />
-                  <textarea aria-label={`${e.label} Patterns`} rows={3} value={e.patterns} placeholder={e.kind === "topic_change" ? "No patterns: decided by the brief" : "One pattern on each line"} disabled={e.kind === "topic_change"}
+                  <Toggle label={e.label} checked={e.enabled} disabled={readOnly} onChange={(on) => setForm({ ...form, exceptions: form.exceptions.map((x, j) => (j === i ? { ...x, enabled: on } : x)) })} />
+                  <textarea aria-label={`${e.label} Patterns`} rows={3} value={e.patterns} placeholder={e.kind === "topic_change" ? "No patterns: decided by the brief" : "One pattern on each line"} disabled={readOnly || e.kind === "topic_change"}
                     onChange={(ev) => setForm({ ...form, exceptions: form.exceptions.map((x, j) => (j === i ? { ...x, patterns: ev.target.value } : x)) })}
                     style={{ border: "1.5px solid var(--ink)", borderRadius: 9, padding: "6px 10px", fontFamily: "inherit", fontSize: 14, color: "var(--ink)", resize: "vertical" }} />
                 </div>
@@ -102,13 +102,13 @@ export function ReplyConsolidation() {
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <strong>Queues</strong>
             <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
-              {form.queues.map((q, i) => <Toggle key={q.queue} label={q.queue} checked={q.enabled} onChange={(on) => setForm({ ...form, queues: form.queues.map((x, j) => (j === i ? { ...x, enabled: on } : x)) })} />)}
+              {form.queues.map((q, i) => <Toggle key={q.queue} label={q.queue} checked={q.enabled} disabled={readOnly} onChange={(on) => setForm({ ...form, queues: form.queues.map((x, j) => (j === i ? { ...x, enabled: on } : x)) })} />)}
             </div>
           </div>
 
           {error && <div role="alert" style={{ border: "1.5px solid #E0A526", background: "var(--status-watch-bg)", color: "var(--status-watch-ink)", borderRadius: 10, padding: "8px 12px", fontSize: 14, fontWeight: 600 }}>{error}</div>}
           {note && <div role="status" style={{ color: "var(--status-ok-ink)", fontSize: 14, fontWeight: 600 }}>{note}</div>}
-          <div><Button type="submit" disabled={busy} style={{ borderRadius: 999, padding: "0 22px" }}>Save Reply Consolidation</Button></div>
+          <div><Button type="submit" disabled={busy || readOnly} style={{ borderRadius: 999, padding: "0 22px" }}>Save Reply Consolidation</Button></div>
         </form>
       )}
     </Card>

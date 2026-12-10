@@ -256,6 +256,17 @@ Normal text needs 4.5:1, large bold text and focus rings 3:1.
 | Focus ring on violet selected row (3:1) | #FFFFFF | #5D3FD3 | 6.74 | 3 | Pass |
 | Large bold: panel heading 19px bold on chrome | #FFFFFF | #1C1748 | 16.59 | 3 | Pass |
 
+## Governance and Observability
+
+Every request, AI call and audit row can be traced, and only a Team Lead can change settings. Simulated data only; all of it is in memory or in the demo database.
+
+- **Correlation ids.** Each request carries an `x-correlation-id`. The API keeps a valid id from the caller and otherwise makes `cor-<uuid>`, returns it in the response header and stores it on every `audit_events` and `ai_usage` row that the request causes, including engine work that runs later under the chat lock. Background work gets its own `sys-` id per scheduler tick. The web app sends a fresh `web-` id per call and shows the answered id at the right of the API bar. The simulator sends a `sys-sim-` id per post. `writeAudit` adds the id itself, so new routes need no change.
+- **AI decision log.** Every model call writes one `ai_usage` row with `prompt_version` (the first 10 hex characters of the SHA-256 of the task's prompt in `apps/api/src/ai/prompts.ts`; the Mock records `mock-<same hash>`), `latency_ms` and `correlation_id`. The `ai.call` audit payload carries `promptVersion`. A failed or timed-out call keeps the existing fallback and is recorded with its error code only (such as `timeout` or `http_500`), never the message, the key or the prompt.
+- **Latency.** `GET /v1/observability/api` reports the last 15 minutes from memory: per route pattern (never the raw URL) the count, errors (status 500 and above), p50, p95 and max in ms, and per AI task the calls, failures, latency and cost from `ai_usage`. `GET /v1/observability/trace/{correlationId}` lists that id's request, AI calls and audit rows, oldest first. Its summaries never hold a masked field's value, a reveal value or a typed draft. Both need a signed-in session, and rows that name a chat show only for the session's world (Simulator or Live).
+- **Who can change settings.** `requirePermission(ctx, req, permission)` in `apps/api/src/auth/permissions.ts` answers 401 without a session and 403 without the permission ("Only a Team Lead can change settings"), and audits the refusal as `access.denied`. Every settings PUT needs `settings.manage`, which only Rina K. (Team Lead) has. A new settings route must call it; `guardSettingsRoutes` also guards any changing `/v1/settings` route as a safety net. For anyone else, Settings and the gear menu show the values read only with "Only a Team Lead can change settings. Switch to Rina K. to edit."
+- **Settings history.** Each `settings.updated` row holds `{ area, before, after }`, with secrets left out. `GET /v1/settings/history` returns the last 100 changes, newest first, with who changed them and the correlation id.
+- **Check it.** `apps/api/src/governance.test.ts`, `apps/simulator/src/correlation.test.ts` and `apps/web/src/api/client.test.ts`. The e2e specs 01, 08, 09 and 15 switch to Rina K. to change settings.
+
 ## Status
 
 Phases 0 and 1 are done: the workspace, the three processes, the scenarios, the contract skeleton and the seeded database. Phases 2 to 8 are next; see `docs/BUILD_PLAN.md`.
