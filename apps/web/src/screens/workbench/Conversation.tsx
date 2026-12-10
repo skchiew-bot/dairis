@@ -24,6 +24,7 @@ import { inquiryCardChip } from "./inquiryView";
 import { useDraft } from "./useDraft";
 import { appendQuestions, clockLabel, holdLabel, isLocked, lockUntil, secondsLeft } from "./holdView";
 import { emotionTone } from "./tone";
+import { pauseLine } from "./activityView";
 import type { Loadable, Revealed } from "./useWorkbench";
 
 const REASONS: { id: CloseReason; label: string }[] = [
@@ -187,8 +188,12 @@ export function Conversation(props: {
   onReveal: (f: FieldName, inquiry?: number) => void; onSend: (text: string, useRewrite?: boolean, sendAnyway?: boolean, articulated?: ArticulatedSend, skipNextStep?: boolean) => Promise<SendMessageResponseT | null>; onSendHeldNow: () => void; onEditHeld: () => Promise<string | null>; debounceSeconds: number; onAct: (t: "verify_identity" | "pulse_check", inquiry?: number) => void; onClose: (r: CloseReason) => void; onQuiet: (quiet: boolean) => void;
   onSelectInquiry: (n: number) => void; onAddInquiry: () => void; onLookUp: (query: string, messageId: string) => void; onAnotherAccount: () => void; onKeep: (draftHash: string) => void;
   onSetWaiting: (on: "agent" | "customer") => void; waitingNote: string | null;
+  /** Agent Activity: told only whether the reply box is empty, never what it holds. */
+  onDraftEmpty?: (empty: boolean) => void;
+  /** Opens another chat (the customer named in the send pause line). */
+  onOpenChat?: (chatId: string) => void;
 }) {
-  const { detail, panel, revealed, revealNote, actionNote, busy, agentName, onReveal, onSend, onSendHeldNow, onEditHeld, debounceSeconds, onAct, onClose, onQuiet, onSelectInquiry, onAddInquiry, onLookUp, onAnotherAccount, onKeep, onSetWaiting, waitingNote } = props;
+  const { detail, panel, revealed, revealNote, actionNote, busy, agentName, onReveal, onSend, onSendHeldNow, onEditHeld, debounceSeconds, onAct, onClose, onQuiet, onSelectInquiry, onAddInquiry, onLookUp, onAnotherAccount, onKeep, onSetWaiting, waitingNote, onDraftEmpty, onOpenChat } = props;
   const simulator = useSession()?.mode === "simulator";
   const p = panel.data;
   const closedNow = !!p?.closed || detail.section === "ended";
@@ -240,6 +245,13 @@ export function Conversation(props: {
   const pauseNow = useNow(!!detail.sendPausedUntil);
   const pauseSec = detail.sendPausedUntil ? secondsLeft(detail.sendPausedUntil, pauseNow) : 0;
   const paused = pauseSec > 0;
+  const pause = pauseLine(detail.sendPauseNext, pauseSec, pauseNow);
+  // Focus tracking learns only whether the reply box is empty. A closed chat's box is empty; leaving the chat empties it too.
+  const draftEmpty = closedNow || !d.text.trim();
+  const reportEmpty = useRef(onDraftEmpty);
+  reportEmpty.current = onDraftEmpty;
+  useEffect(() => { reportEmpty.current?.(draftEmpty); }, [draftEmpty, detail.id]);
+  useEffect(() => () => reportEmpty.current?.(true), []);
   const [picking, setPicking] = useState(false);
   const liveWorld = useSession()?.world === "ewallet";
   const [reason, setReason] = useState<CloseReason | null>(null);
@@ -451,7 +463,21 @@ export function Conversation(props: {
         {canType && paused && (
           <div role="status" data-send-pause style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 13.5, color: "var(--ink-muted)" }}>
             <StatusPill tone="ok"><Check size={12} />Message Sent</StatusPill>
-            <span>{`Focus on your other chats. Send unlocks in ${clockLabel(pauseSec)}, or as soon as the customer replies.`}</span>
+            <span>
+              {pause.name && detail.sendPauseNext && (
+                <button type="button" data-pause-next={detail.sendPauseNext.chatId} onClick={() => onOpenChat?.(detail.sendPauseNext!.chatId)}
+                  aria-label={`Open the chat with ${pause.name}, waiting ${pause.waited}`}
+                  style={{ border: 0, background: "transparent", padding: 0, font: "inherit", fontWeight: 700, color: "var(--status-info-ink)", textDecoration: "underline", textUnderlineOffset: 2, cursor: "pointer" }}>
+                  {pause.name}
+                </button>
+              )}
+              <span style={{ fontVariantNumeric: "tabular-nums" }}>{pause.text}</span>
+            </span>
+          </div>
+        )}
+        {canType && detail.burst && (
+          <div role="status" data-burst style={{ border: "1.5px solid var(--purple-200)", background: "var(--purple-100)", color: "var(--status-info-ink)", borderRadius: 12, padding: "6px 12px", fontSize: 14, fontWeight: 600, display: "flex", gap: 8, alignItems: "center" }}>
+            <Sparkle size={14} />{detail.burst.text}
           </div>
         )}
         <textarea ref={composerRef} aria-label="Reply" value={closed ? "" : d.text} disabled={!canType || busy} rows={2}

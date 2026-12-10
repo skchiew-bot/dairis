@@ -63,7 +63,8 @@ test("Customer goes quiet, a reply goes out: Message Sent shows, Send reads Send
   await action(page, "Use Suggested Reply").click();
   await expect(line()).toBeVisible({ timeout: T });
   await expect(line().getByText("Message Sent", { exact: true })).toBeVisible();
-  await expect(line()).toContainText(/Focus on your other chats\. Send unlocks in 0:\d\d, or as soon as the customer replies\./);
+  // With another chat waiting on the agent, the line names that customer instead (ChatDetail.sendPauseNext).
+  await expect(line()).toContainText(/(Focus on your other chats|\S.* has waited \d+:\d\d)\. Send unlocks in 0:\d\d, or as soon as the customer replies\./);
   const send = sendButton();
   await expect(send).toBeDisabled();
   await expect(send).toHaveText(/^Send · 0:(2\d|30)$/);

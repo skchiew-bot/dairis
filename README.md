@@ -167,6 +167,16 @@ Airis records which chat is on screen and when the agent works on it, and shows 
 - **Today.** Figures for "today" count from local midnight on the API server.
 - **Check it.** `apps/api/src/agent-activity.test.ts` and `apps/api/src/activity/*.test.ts`.
 
+## Agent Monitoring
+
+**Agent Monitoring** (header pill, also in Live) shows how much effort each interaction takes to resolve and who may need help. The design is in `docs/agent-activity.md`. Simulated data only.
+
+- **What the browser sends.** The Workbench (and a Team Lead's Look In) reports focus signals only: which chat is on screen, whether the tab is visible and focused, that typing or clicking happened (at most one per 5 s), when a draft starts or empties, and a heartbeat every 20 s. Batches go to `POST /v1/activity/signals` every 5 s and on page hide. No typed text, keys or positions are ever sent, and nothing is sent while Track Agent Focus is off. The collector is in `apps/web/src/activity/`; the API decides the sessions.
+- **The screen.** KPI row, Agents, Interactions with the Effort to Resolution bar (handling above, waiting below), Effort by Channel and Recent Activity. Open an interaction for its focus timeline, effort breakdown and struggle signals; a Team Lead also gets **Look In**, a read-only transcript. **Download Report (CSV)** saves the same figures. An agent sees only their own figures ("Your Activity"). The caveat stays on screen: focus is what was on screen, not a performance score.
+- **Airis help.** A chat is flagged Watch (pastel amber) or Needs Help (bold, blinks only when Blinking Alerts is on) only when two or more signals agree. With **Airis Help Nudges for Agents** on, the agent sees an **Airis Can Help** card that opens the Agent Brief.
+- **Settings.** Open Settings and find the Agent Activity card: **Track Agent Focus** and **Airis Help Nudges for Agents** (`GET`/`PUT /v1/settings/activity`).
+- **Inbox extras.** Every row names its channel; a burst of customer messages shows "4 messages in 20 s" on the row and a banner above the reply box. The send pause line names the customer who has waited longest, with a ticking timer; click the name to open that chat.
+
 ## Workbench Design Notes (Option 1, Enterprise Split)
 
 - Surfaces: midnight indigo `#1C1748` for the global header and chat inbox (`#28225E` section rows and hover), violet `#5D3FD3` for the selected chat and nav item, lavender-grey `#F4F3F9` for the conversation, muted lavender `#ECE9F8` for the Airis column. Tokens are in `apps/web/src/brand/tokens.css`.

@@ -8,6 +8,7 @@ import { MoodAvatar } from "./MoodAvatar";
 import { waitLabel, waitShort } from "./waitLabel";
 import { REPLY_HINT, replyBrief } from "./replyLabel";
 import { TurnArrow } from "./TurnArrow";
+import { burstNote } from "./activityView";
 import { timeLabel } from "../shared/load";
 import { useSession } from "../../api/session";
 
@@ -150,7 +151,7 @@ export function Inbox({ chats, error, notice = null, onRetry, selectedId, onSele
                       {/* Row 3: the wait timer shares the channel pill's line, so the two are centred on each other. */}
                       <span style={{ gridColumn: 1, gridRow: 3, alignSelf: "center", justifySelf: "center" }}><WaitTimer c={c} on={on} /></span>
                       <span style={{ gridColumn: 2, gridRow: 3, display: "flex", gap: 6, flexWrap: "nowrap", alignItems: "center" }}>
-                        <StatusPill tone="neutral"><ChannelIcon channel={c.channel} size={12} />{channelName(c.channel)}</StatusPill>
+                        <span data-channel={c.channel} style={{ display: "inline-flex" }}><StatusPill tone="neutral"><ChannelIcon channel={c.channel} size={12} />{channelName(c.channel)}</StatusPill></span>
                         {c.unread > 0 && (
                           <span data-unread title={`${c.unread} unread`} style={{ boxSizing: "border-box", minWidth: PILL_H, height: PILL_H, borderRadius: 999, background: "#fff", color: "#3B2A99", fontWeight: 700, fontSize: 13, lineHeight: "20px", display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "0 8px" }}>
                             {c.unread}<span className="sr-only"> unread</span>
@@ -159,7 +160,12 @@ export function Inbox({ chats, error, notice = null, onRetry, selectedId, onSele
                       </span>
                       <span style={{ gridColumn: 2, minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
                         <WaitStatus c={c} on={on} />
-                        {meta && <span style={{ background: on ? "rgba(255,255,255,0.18)" : "var(--chrome-3)", color: on ? "#fff" : "var(--on-chrome-2)", borderRadius: 9, padding: "5px 10px", fontSize: 13 }}>{meta}</span>}
+                        {c.burst && (
+                          <span data-burst-note title={c.burst.text} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600, color: on ? "#fff" : "var(--on-chrome-2)", fontVariantNumeric: "tabular-nums" }}>
+                            <Sparkle size={12} />{burstNote(c.burst)}
+                          </span>
+                        )}
+                        {meta &&<span style={{ background: on ? "rgba(255,255,255,0.18)" : "var(--chrome-3)", color: on ? "#fff" : "var(--on-chrome-2)", borderRadius: 9, padding: "5px 10px", fontSize: 13 }}>{meta}</span>}
                       </span>
                     </button>
                   );

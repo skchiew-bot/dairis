@@ -5,7 +5,7 @@ import type { ChatSummaryT } from "../../api/types";
  * when it waits on the customer. The API's `waitingOn` picks it; nothing here works out whose turn it is.
  * Only the glyph moves (see workbench.css).
  */
-export const TURN_LABEL = { agent: "Waiting on you", customer: "Waiting on customer" } as const;
+export const TURN_LABEL = { agent: "Waiting on you", customer: "Waiting on customer", internal: "Waiting on an internal team", external: "Waiting on an external party" } as const;
 
 /** The inbox row adds this when the agent set the turn by hand. */
 export const SET_BY_AGENT = " · Set by agent";

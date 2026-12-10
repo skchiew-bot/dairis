@@ -2,9 +2,9 @@ import type { ChatDetailT } from "../../api/types";
 import { timeLabel } from "../shared/load";
 import { TurnArrow } from "./TurnArrow";
 
-type Side = "agent" | "customer";
-const LABEL: Record<Side, string> = { agent: "Waiting for Agent", customer: "Waiting for Customer" };
-const OTHER: Record<Side, Side> = { agent: "customer", customer: "agent" };
+type Side = "agent" | "customer" | "internal" | "external";
+const LABEL: Record<Side, string> = { agent: "Waiting for Agent", customer: "Waiting for Customer", internal: "Waiting for Internal Team", external: "Waiting for External Party" };
+const OTHER: Record<Side, Side> = { agent: "customer", customer: "agent", internal: "agent", external: "agent" };
 
 /**
  * Waiting for Agent / Waiting for Customer (docs/waiting-switch.md). One toggle button in the composer row, left of Send. It shows the
