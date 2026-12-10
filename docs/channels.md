@@ -14,6 +14,14 @@ Started 11 Dec 2026 on branch `platform/channels`. The APICTA demo on `main` is 
 - Secrets never sit on an account. An account holds a `secretRef` that names the secret in `.env` or the secret store.
 - Social channels (Facebook, Instagram, X, LinkedIn) come later as more adapters, using the Suara design.
 
+## Decisions Added 11 Dec 2026 (Later)
+
+- **Daisy is rebuilt here.** The new platform does not connect to the old production Daisy. It owns its customers, cases and tickets. The channel layer feeds straight into it.
+- **Web forms create cases** (confirmed).
+- **One pipeline in and out.** A message follows the provider's rules on the way in and on the way out, and the flow builder is built around those rules. Every outgoing message, whether a flow, the AI or an agent wrote it, goes through one **outbound policy check** for its channel account before it is sent. For WhatsApp (Meta) the check covers: the 24-hour customer service window, approved template messages outside it, opt-in and consent on record, the account's messaging limits and quality rating, and Meta's rules on automated and AI replies. A message that fails the check is not sent. It is turned into the allowed alternative (for example a template) or held for a person, and the reason is audited.
+- **The flow builder knows each channel's limits.** Each adapter declares what its channel allows (free-form text, templates, window length, media types, length limits). The flow builder reads this when a flow is edited and published, so a flow that would break a provider rule, such as free text to a WhatsApp customer outside the window with no template fallback, is flagged before it can go live.
+- **Real traffic and the APICTA demo stay apart.** Where the platform lives (a new repo from a frozen demo tag, or this branch) is still to be decided.
+
 ## Found in the current webhook
 
 `POST /v1/channels/whatsapp/webhook` answers 404 for any number that is not already a customer. A real channel must find or create the customer from the sender. This is the first behaviour to change.
