@@ -9,6 +9,8 @@ const emit = () => listeners.forEach((l) => l());
 const sub = (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; };
 
 export const recordCall = (c: ApiCall) => { last = c; emit(); };
+/** The last call, outside React (tests, and a trace lookup by its correlation id). */
+export const getLastCall = () => last;
 export const recordEvent = (text: string) => { lastEvent = text; emit(); };
 export const useLastCall = () => useSyncExternalStore(sub, () => last, () => last);
 export const useLastEvent = () => useSyncExternalStore(sub, () => lastEvent, () => lastEvent);
