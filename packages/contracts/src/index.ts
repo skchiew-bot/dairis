@@ -2034,6 +2034,8 @@ export const ChannelAccount = z
     fields: z.array(WebFormField).min(1).max(30).optional(),
     /** web_form only: the reply channels this form offers. The customer must choose one of them. */
     replyChannels: z.array(ReplyChannel).min(1).max(20).optional(),
+    /** web_form only: the channels offered for notifications. When left out, the form offers its reply channels. */
+    notifyChannels: z.array(ReplyChannel).min(1).max(20).optional(),
   })
   .superRefine((a, ctx) => {
     const need = (ok: boolean, path: string, message: string) => ok || ctx.addIssue({ code: "custom", path: [path], message });
@@ -2072,6 +2074,19 @@ export const InboundMessage = z.object({
 });
 export type InboundMessage = z.infer<typeof InboundMessage>;
 
+/** Why a contact detail is not valid for a reply or notification channel, or null when it is. Phone and email use a format check; ids for other connectors (LINE, KakaoTalk) only need to be present. */
+export function contactProblem(channel: string, address: string): string | null {
+  const kind = REPLY_ADDRESS_KIND[channel] ?? "handle";
+  if (kind === "email") return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address) ? null : "Enter a valid email address";
+  if (kind === "phone") return /^\+?[0-9][0-9 \-]{6,18}$/.test(address) ? null : "Enter a valid phone number";
+  return address.trim().length >= 2 ? null : "Enter your contact id for that channel";
+}
+/** One way the customer wants to be notified (case received, update, resolved, survey). It can differ from the reply channel and can be several. */
+export const NotifyPreference = z.object({ channel: ReplyChannel, address: z.string().min(2).max(200) }).superRefine((n, ctx) => {
+  const problem = contactProblem(n.channel, n.address);
+  if (problem) ctx.addIssue({ code: "custom", path: ["address"], message: problem });
+});
+export type NotifyPreference = z.infer<typeof NotifyPreference>;
 /**
  * What a web form posts into Daisy. The customer must always choose how to be reached back (there is no "no preference"),
  * and give the matching contact detail and their consent to be contacted that way (PDPA). The channel must be one the form offers.
@@ -2083,13 +2098,12 @@ export const WebFormSubmission = z
     replyChannel: ReplyChannel,
     /** Email address for email, phone number for whatsapp, sms and voice_call, or the customer's id for connectors such as LINE or KakaoTalk. */
     replyAddress: z.string().min(3).max(200),
+    /** How the customer wants to be notified. At least one is required; the form can pre-fill it from the reply channel ("same as above"). */
+    notifyVia: z.array(NotifyPreference).min(1).max(4),
     consentToContact: z.literal(true),
   })
   .superRefine((f, ctx) => {
-    const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const phone = /^\+?[0-9][0-9 \-]{6,18}$/;
-    const kind = REPLY_ADDRESS_KIND[f.replyChannel] ?? "handle";
-    const ok = kind === "email" ? email.test(f.replyAddress) : kind === "phone" ? phone.test(f.replyAddress) : f.replyAddress.trim().length >= 2;
-    if (!ok) ctx.addIssue({ code: "custom", path: ["replyAddress"], message: kind === "email" ? "Enter a valid email address" : kind === "phone" ? "Enter a valid phone number" : "Enter your contact id for that channel" });
+    const problem = contactProblem(f.replyChannel, f.replyAddress);
+    if (problem) ctx.addIssue({ code: "custom", path: ["replyAddress"], message: problem });
   });
 export type WebFormSubmission = z.infer<typeof WebFormSubmission>;

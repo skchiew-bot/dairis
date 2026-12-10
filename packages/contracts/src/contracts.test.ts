@@ -427,7 +427,7 @@ describe("channel accounts and the common inbound message", () => {
     expect(c.ChannelAccount.safeParse({ ...form, replyChannels: [] }).success).toBe(false);
   });
   it("makes a web form customer choose how to be reached back", () => {
-    const base = { accountId: "form-claims", answers: { policy_no: "P1" }, replyChannel: "whatsapp", replyAddress: "+60 10-000 0123", consentToContact: true };
+    const base = { accountId: "form-claims", answers: { policy_no: "P1" }, replyChannel: "whatsapp", replyAddress: "+60 10-000 0123", notifyVia: [{ channel: "whatsapp", address: "+60 10-000 0123" }], consentToContact: true };
     expect(c.WebFormSubmission.safeParse(base).success).toBe(true);
     expect(c.WebFormSubmission.safeParse({ ...base, replyChannel: "email", replyAddress: "a@example.test" }).success).toBe(true);
     expect(c.WebFormSubmission.safeParse({ ...base, replyChannel: undefined }).success).toBe(false);
@@ -439,6 +439,16 @@ describe("channel accounts and the common inbound message", () => {
     expect(c.WebFormSubmission.safeParse({ ...base, replyChannel: "email" }).success).toBe(false);
     expect(c.WebFormSubmission.safeParse({ ...base, replyAddress: "not a number" }).success).toBe(false);
     expect(c.WebFormSubmission.safeParse({ ...base, consentToContact: false }).success).toBe(false);
+  });
+  it("asks how the customer wants to be notified, separately from the reply channel", () => {
+    const base = { accountId: "form-claims", answers: {}, replyChannel: "whatsapp", replyAddress: "+60 10-000 0123", consentToContact: true };
+    const ok = { ...base, notifyVia: [{ channel: "email", address: "a@example.test" }, { channel: "line", address: "u1234abcd" }] };
+    expect(c.WebFormSubmission.safeParse(ok).success).toBe(true);
+    expect(c.WebFormSubmission.safeParse({ ...base }).success).toBe(false);
+    expect(c.WebFormSubmission.safeParse({ ...base, notifyVia: [] }).success).toBe(false);
+    expect(c.WebFormSubmission.safeParse({ ...base, notifyVia: [{ channel: "email", address: "nope" }] }).success).toBe(false);
+    expect(c.WebFormSubmission.safeParse({ ...base, notifyVia: Array(5).fill({ channel: "sms", address: "+60 10-000 0123" }) }).success).toBe(false);
+    expect(c.ChannelAccount.safeParse({ id: "form-n", type: "web_form", label: "N", enabled: true, queue: "care", fields: [{ key: "q", label: "Question", required: true, kind: "text" }], replyChannels: ["whatsapp"], notifyChannels: ["email", "sms"] }).success).toBe(true);
   });
   it("has no place for a secret on an account", () => {
     const parsed = c.ChannelAccount.parse({ ...wa, token: "should-not-survive" });
