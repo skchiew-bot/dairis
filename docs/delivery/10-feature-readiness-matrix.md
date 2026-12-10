@@ -49,7 +49,7 @@ Channels: E = Email, L = Live Chat, W = WhatsApp. Test files are under `apps/api
 | AI decision log | ✓ | ✓ | ✓ | Complete (API) | `response-validation.test.ts`, `governance.test.ts` | Provider, model, prompt version, rule version. |
 | Optimization advice (recommend mode) | n/a | ✓ | ✓ | Complete (API) | `optimization.test.ts` | Nothing is held by default. |
 | Agent approval of substantive rewrites | n/a | ✓ | ✓ | Complete (API) | `optimization.test.ts` | |
-| Original, recommendation and final retained | n/a | Partial | ✓ | Partial | `optimization.test.ts` | WhatsApp writes `reply_interventions` rows; Live Chat keeps all three in the audit rows only. |
+| Original, recommendation and final retained | n/a | ✓ | ✓ | Complete (API) | `optimization.test.ts` | WhatsApp writes `reply_interventions` rows. Live Chat has no such rows, so the `chat.optimization_advised` and `chat.optimization_decided` audit rows hold the texts (redacted like every audit payload). |
 | Confirmed versus estimated WhatsApp savings | n/a | n/a | ✓ | Complete (API) | `optimization.test.ts`, `replies/cost.test.ts`, `apps/web/src/screens/quality/savingsView.test.ts` | Shown in Quality and ROI; not in Agent Monitoring. |
 | Configurable WhatsApp rates | n/a | n/a | ✓ | Complete (API) | `optimization.test.ts` | |
 
@@ -61,7 +61,7 @@ Channels: E = Email, L = Live Chat, W = WhatsApp. Test files are under `apps/api
 | Step-by-step guidance | Complete | `gold-playbooks.test.ts`, `07-gold-cases.spec.ts` | |
 | Version control and approval governance | Complete | `gold-cases.test.ts`, `gold-people.test.ts`, `07-gold-cases.spec.ts` | Two-person rule. |
 | Relevance score | Complete (API) | `gold-relevance.test.ts` | The channel part scores only when a case's source interaction has a channel; the seeded cases have none, so it adds nothing in the demo. |
-| Protection against outdated resolutions | Complete (API) | `gold-relevance.test.ts` | A case past its review date is never offered as current. |
+| Protection against outdated resolutions | Complete (API) | `gold-relevance.test.ts` | A case past its review date is never offered as current, and a playbook whose cited cases are all out of date is not offered either. |
 
 ## 5. Demo, Platform and Governance
 
@@ -71,7 +71,7 @@ Channels: E = Email, L = Live Chat, W = WhatsApp. Test files are under `apps/api
 | Demo Control Center | Complete (API) | `demo-control.test.ts`, `apps/web/src/screens/demo/demoView.test.ts` | 401, 403 (no `demo.control`, or a Live session) and 400 tested on every route. |
 | Correlation ids | Complete | `governance.test.ts`, `apps/simulator/src/correlation.test.ts`, `apps/web/src/api/client.test.ts` | |
 | RBAC | Complete | `governance.test.ts`, settings specs as Rina K. | |
-| Settings history | Complete (API) | `governance.test.ts` | |
+| Settings history | Complete (API) | `governance.test.ts`, `apps/web/src/screens/settings/historyView.test.ts` | Settings History card on the Settings screen (last 20 changes, who, before and after). Any signed-in person can read it; only a Team Lead can change settings. |
 | Latency and AI cost monitoring | Complete (API) | `governance.test.ts` | |
 | Privacy: masked fields, fictional data | Complete | `airis/engine.test.ts`, `inquiries.test.ts`, `governance.test.ts`, `packages/scenarios` validation | Reveal: one field, 3 seconds, 403 before verification, audited. |
 | Offline (Mock provider) | Complete | `05-offline.spec.ts` | Every browser spec blocks outside requests. |

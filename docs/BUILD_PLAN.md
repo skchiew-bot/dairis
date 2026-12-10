@@ -27,6 +27,8 @@
 | After 8 | Live gaps | Done: Case Check, No Next Step, Live tests and `pnpm live:smoke`. See `docs/live-ewallet.md` |
 | After 8 | Hosted deploy on Dokploy | Done: one container behind a Cloudflare Tunnel. See `docs/DEPLOY.md` |
 | After 8 | Caira surveys for Live | Done: Close Chat in Live once the next step is given; a resolved Live chat gets a Sutera Pay survey by email from its own survey address; the AI customer replies, Caira reads the reply, and a low score starts an Airis evaluation; the Caira screen opens in Live and shows Live surveys only. See `docs/live-ewallet.md` |
+| After 8 | Real-time behavioural intelligence | Done: focus time, sessions and switching, Effort to Resolution without double counting, struggle signals, pending party, 30 s send cooldown with controlled exceptions, burst detection, nine-criterion response validation with governed levels, and optimization advice with agent approval. See `docs/delivery/06-airis-enhancements.md` |
+| After 8 | Agent Monitoring, Demo Control Center and governance | Done: Agent Monitoring dashboard and report, Demo Control Center for sets A to D, correlation ids, RBAC on settings, Settings History, latency and AI cost monitoring. See `docs/delivery/` (12 delivery documents) and `docs/delivery/10-feature-readiness-matrix.md` for the honest status |
 
 Phases 0 to 8 are the original plan and stay as written. Phase 7 is still verified only against fake servers until `pnpm live:smoke` runs once with a real key (see Open Items).
 
@@ -281,6 +283,7 @@ The 10-minute run: Login, choose Simulator (0:30) · go Available, three chats a
 - Decide whether the Quality and ROI figures in `packages/scenarios/data/metrics.yaml` stay labelled Simulated Data or are replaced with real figures.
 - Live still lacks the Quality and ROI and Gold Cases screens and a review queue for Live evaluations sent to a human reviewer, customer history (so Case Check is always New Case), WhatsApp cost tracking and the More Chat Actions menu.
 - Change the Live password and rotate the model key after APICTA.
+- Behavioural intelligence gaps (see `docs/delivery/10-feature-readiness-matrix.md`): Agent Monitoring does not show the confirmed and estimated savings split; the relevance score's channel part never scores for the seeded Gold Cases; the simulator does not retry a refused post.
 
 **Open question:** which Daisy API version should `packages/contracts` mirror? Still for the CTO to confirm; the contracts were built before it was answered.
 

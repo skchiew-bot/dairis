@@ -56,7 +56,7 @@ All three must pass. Evidence for the release is in `09-test-results-and-evidenc
 
 Each capability can be turned off without a redeploy, from **Settings** (needs the
 `settings.manage` permission; every change is audited with its before and after values and listed
-in the settings history).
+in the Settings History card).
 
 | Capability | Switch | Off Means |
 | --- | --- | --- |
