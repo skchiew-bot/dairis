@@ -63,16 +63,15 @@ describe("KPI row", () => {
 });
 
 describe("Effort to Resolution bar", () => {
-  it("splits handling and waiting into two lanes, taking the internal part out of the customer wait", () => {
-    const l = effortLanes(effort());
+  it("splits handling and waiting into two lanes, the customer's wait by who it was on", () => {
+    const l = effortLanes(effort({ externalWaitSec: 40 }));
     expect(l.handling.map((p) => [p.key, p.sec])).toEqual([["active", 180], ["inactive", 120]]);
-    expect(l.waiting.map((p) => [p.key, p.sec])).toEqual([["queue", 30], ["agent", 180], ["internal", 60], ["customer", 90]]);
+    expect(l.waiting.map((p) => [p.key, p.sec])).toEqual([["queue", 30], ["agent", 180], ["internal", 60], ["external", 40], ["customer", 90]]);
   });
 
-  it("never lets the internal part exceed the customer wait", () => {
-    const l = effortLanes(effort({ customerWaitSec: 20, internalWaitSec: 60 }));
-    expect(l.waiting.find((p) => p.key === "agent")?.sec).toBe(0);
-    expect(l.waiting.find((p) => p.key === "internal")?.sec).toBe(20);
+  it("names an external dependency as its own pending party", () => {
+    expect(pendingPill({ status: "open", pendingParty: "external" })).toBe("Waiting on External Party");
+    expect(effortRows(effort()).map((r) => r.label)).toEqual(expect.arrayContaining(["Of Which Waiting on Agent", "Of Which External Dependency"]));
   });
 
   it("puts every row on one scale and drops parts at zero", () => {
@@ -83,9 +82,9 @@ describe("Effort to Resolution bar", () => {
   });
 
   it("names every part in the bar's accessible name and in the table view", () => {
-    expect(effortSummary(effort())).toBe("Effort to Resolution 3:00. Handling: active handling 3:00, inactive focus 2:00. Waiting: queue 0:30, customer waiting 3:00, internal dependency 1:00, waiting on customer 1:30.");
+    expect(effortSummary(effort())).toBe("Effort to Resolution 3:00. Handling: active handling 3:00, inactive focus 2:00. Waiting: queue 0:30, waiting on agent 3:00, internal dependency 1:00, external dependency 0:00, waiting on customer 1:30.");
     expect(effortRows(effort()).map((r) => r.label)).toContain("Of Which Internal Dependency");
-    expect(effortRows(effort())).toHaveLength(12);
+    expect(effortRows(effort())).toHaveLength(14);
   });
 
   it("sizes channel bars against the largest in the column", () => {

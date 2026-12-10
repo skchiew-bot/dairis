@@ -36,7 +36,7 @@ export function EffortBar({ effort, scale, size = "mini" }: { effort: EffortBrea
   );
 }
 
-const ORDER: EffortKey[] = ["active", "inactive", "queue", "agent", "internal", "customer"];
+const ORDER: EffortKey[] = ["active", "inactive", "queue", "agent", "internal", "external", "customer"];
 
 /** The key for the bar: a swatch beside each name, text in the text colour. */
 export function EffortLegend() {

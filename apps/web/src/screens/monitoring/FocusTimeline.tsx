@@ -88,7 +88,7 @@ export function FocusTimeline({ detail, now }: { detail: InteractionEffortDetail
       <span className="caption mon-legend">
         <span><span aria-hidden="true" className="mon-swatch" style={{ background: REPLIED }} />Session with a reply</span>
         <span><span aria-hidden="true" className="mon-swatch mon-swatch-hatch" />Session without a reply</span>
-        {(["queue", "agent", "internal", "customer"] as const).map((k) => (
+        {(["queue", "agent", "internal", "external", "customer"] as const).map((k) => (
           <span key={k}><span aria-hidden="true" className="mon-swatch" style={{ background: EFFORT_COLOUR[k] }} />{EFFORT_LABEL[k]}</span>
         ))}
       </span>

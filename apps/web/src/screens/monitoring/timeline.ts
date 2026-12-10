@@ -27,7 +27,7 @@ const ms = (iso: string | null | undefined): number | null => {
 /** A mark is never thinner than this, so a short session still shows. */
 const MIN_W = 2;
 
-const WAIT_KEY: Record<WaitSpan["party"], "queue" | "agent" | "internal" | "customer"> = { queue: "queue", agent: "agent", internal: "internal", customer: "customer" };
+const WAIT_KEY: Record<WaitSpan["party"], "queue" | "agent" | "internal" | "external" | "customer"> = { queue: "queue", agent: "agent", internal: "internal", external: "external", customer: "customer" };
 
 function sessionLabel(s: FocusSession, endMs: number): string {
   const end = s.endedAt ? timeLabelSeconds(s.endedAt) : "now";

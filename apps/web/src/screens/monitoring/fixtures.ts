@@ -6,7 +6,7 @@ export const at = (sec: number) => new Date(Date.parse(T0) + sec * 1000).toISOSt
 
 export const effort = (over: Partial<EffortBreakdown> = {}): EffortBreakdown => ({
   effortSec: 180, focusSec: 300, activeSec: 180, inactiveFocusSec: 120, composeSec: 60,
-  customerWaitSec: 240, internalWaitSec: 60, waitingOnCustomerSec: 90, queueSec: 30,
+  customerWaitSec: 240, agentWaitSec: 180, internalWaitSec: 60, externalWaitSec: 0, waitingOnCustomerSec: 90, queueSec: 30,
   escalationSec: 0, multiAgentSec: 0, elapsedSec: 360, ...over,
 });
 

@@ -62,7 +62,7 @@ export const APP_STATE: Record<AppState, PillView> = {
 
 export const AGENT_STATUS: Record<"available" | "offline", PillView> = { available: { tone: "ok", label: "Available" }, offline: { tone: "neutral", label: "Offline" } };
 
-const PARTY: Record<PendingParty, string> = { agent: "Agent", customer: "Customer", internal: "Internal Team" };
+const PARTY: Record<PendingParty, string> = { agent: "Agent", customer: "Customer", internal: "Internal Team", external: "External Party" };
 /** Who the interaction waits on now. Queued and ended interactions wait on nobody. */
 export function pendingLabel(i: Pick<InteractionEffort, "status" | "pendingParty">): string {
   if (i.status === "queued") return "In Queue";
@@ -70,7 +70,7 @@ export function pendingLabel(i: Pick<InteractionEffort, "status" | "pendingParty
   return i.pendingParty ? PARTY[i.pendingParty] : "–";
 }
 export const pendingTone = (i: Pick<InteractionEffort, "status" | "pendingParty">): Tone =>
-  i.status !== "open" ? "neutral" : i.pendingParty === "agent" ? "watch" : i.pendingParty === "internal" ? "info" : "neutral";
+  i.status !== "open" ? "neutral" : i.pendingParty === "agent" ? "watch" : i.pendingParty === "internal" || i.pendingParty === "external" ? "info" : "neutral";
 /** Drawer pill: "Waiting on Agent" while open; "In Queue" or "Ended" otherwise. */
 export const pendingPill = (i: Pick<InteractionEffort, "status" | "pendingParty">): string =>
   i.status === "open" && i.pendingParty ? `Waiting on ${PARTY[i.pendingParty]}` : pendingLabel(i);
@@ -112,7 +112,7 @@ export function kpiTiles(o: MonitoringOverview, nowMs: number): KpiTile[] {
  * of that wait, aqua for waiting on the customer. Checked with the dataviz validator: adjacent and all-pairs CVD and
  * normal-vision separation pass; orange and aqua sit under 3:1 on white, so every value is also printed in the breakdown table.
  */
-export const EFFORT_COLOUR = { active: "#5D3FD3", inactive: "#B9ADEB", queue: "#878789", agent: "#F47230", internal: "#A8481A", customer: "#00B894" } as const;
+export const EFFORT_COLOUR = { active: "#5D3FD3", inactive: "#B9ADEB", queue: "#878789", agent: "#F47230", internal: "#A8481A", external: "#C2549A", customer: "#00B894" } as const;
 export type EffortKey = keyof typeof EFFORT_COLOUR;
 export type EffortPart = { key: EffortKey; label: string; sec: number; colour: string };
 
@@ -121,8 +121,9 @@ export const EFFORT_LABEL: Record<EffortKey, string> = {
   active: "Active handling",
   inactive: "Inactive focus",
   queue: "Queue",
-  agent: "Customer waiting",
+  agent: "Waiting on agent",
   internal: "Internal dependency",
+  external: "External dependency",
   customer: "Waiting on customer",
 };
 
@@ -130,14 +131,13 @@ const part = (key: EffortKey, sec: number): EffortPart => ({ key, label: EFFORT_
 
 /**
  * Two lanes on one time scale. Handling: active handling and inactive focus (people's time on screen).
- * Waiting: queue, customer waiting (less its internal part), internal dependency and waiting on the customer (the chat's own clock).
+ * Waiting: queue, then the customer's wait split by who it was on (agent, internal team, external party), then waiting on the customer (the chat's own clock).
  * They are drawn apart because focus happens while the customer waits; stacking them together would count that time twice.
  */
 export function effortLanes(e: EffortBreakdown): { handling: EffortPart[]; waiting: EffortPart[] } {
-  const internal = Math.min(e.internalWaitSec, e.customerWaitSec);
   return {
     handling: [part("active", e.activeSec), part("inactive", e.inactiveFocusSec)],
-    waiting: [part("queue", e.queueSec), part("agent", e.customerWaitSec - internal), part("internal", internal), part("customer", e.waitingOnCustomerSec)],
+    waiting: [part("queue", e.queueSec), part("agent", e.agentWaitSec), part("internal", e.internalWaitSec), part("external", e.externalWaitSec), part("customer", e.waitingOnCustomerSec)],
   };
 }
 
@@ -173,8 +173,10 @@ export function effortRows(e: EffortBreakdown): { key: string; label: string; va
     { key: "inactive", label: "Inactive Focus", value: elapsedLabel(e.inactiveFocusSec), note: "On screen with nothing confirmed", colour: EFFORT_COLOUR.inactive },
     { key: "compose", label: "Compose Time", value: elapsedLabel(e.composeSec), note: "Writing replies" },
     { key: "queue", label: "Queue Time", value: elapsedLabel(e.queueSec), note: "First message to assignment", colour: EFFORT_COLOUR.queue },
-    { key: "customerWait", label: "Customer Waiting", value: elapsedLabel(e.customerWaitSec), note: "Waiting on the agent side", colour: EFFORT_COLOUR.agent },
-    { key: "internal", label: "Of Which Internal Dependency", value: elapsedLabel(e.internalWaitSec), note: "Waiting for Agent set by hand: checking with another team", colour: EFFORT_COLOUR.internal },
+    { key: "customerWait", label: "Customer Waiting", value: elapsedLabel(e.customerWaitSec), note: "Waiting on the company side after assignment" },
+    { key: "agentWait", label: "Of Which Waiting on Agent", value: elapsedLabel(e.agentWaitSec), note: "The agent owed the next reply", colour: EFFORT_COLOUR.agent },
+    { key: "internal", label: "Of Which Internal Dependency", value: elapsedLabel(e.internalWaitSec), note: "Waiting on another team", colour: EFFORT_COLOUR.internal },
+    { key: "external", label: "Of Which External Dependency", value: elapsedLabel(e.externalWaitSec), note: "Waiting on a courier, bank, technician or partner", colour: EFFORT_COLOUR.external },
     { key: "onCustomer", label: "Waiting on Customer", value: elapsedLabel(e.waitingOnCustomerSec), note: "Waiting for the customer's reply", colour: EFFORT_COLOUR.customer },
     { key: "escalation", label: "Escalation Effort", value: elapsedLabel(e.escalationSec), note: "Focus by a Team Lead or QA Reviewer" },
     { key: "multiAgent", label: "Multi-Agent Effort", value: elapsedLabel(e.multiAgentSec), note: "Focus by agents other than the assigned agent" },
