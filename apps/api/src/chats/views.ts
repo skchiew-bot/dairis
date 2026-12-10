@@ -66,6 +66,7 @@ type ChatRow = typeof schema.chats.$inferSelect;
 /** What the waiting fields need beyond the chat itself: the settings, the reminder tag and the clock. */
 interface ViewEnv {
   timing: ReturnType<typeof readChatTiming>;
+  /** Pacing (docs/behavioral-intelligence.md 5.3 and 5.5): the Live Chat cooldown and the burst settle time. */
   pacing: ReturnType<typeof readPacingSettings>;
   reminderTag: RegExp;
   now: Date;
@@ -106,8 +107,8 @@ function toSummary(db: Db, chat: ChatRow, customerName: string, env: ViewEnv): S
     waitLevel: waitLevelFor(wait, env.now, env.timing, env.pacing),
     reminders,
     waitingSetAt: wait.setAt,
-    sendPausedUntil: sendPausedUntil(msgs, sendPauseSecFor(chat.channel, env.timing.sendPauseSec), env.now),
-    burst: customerBurst(chat, msgs, env.channels),
+    sendPausedUntil: sendPausedUntil(msgs, sendPauseSecFor(chat.channel, env.timing.sendPauseSec, env.pacing.liveChatPauseSec), env.now),
+    burst: customerBurst(chat, msgs, env.channels, { settleSec: env.pacing.burstSettleSec, now: env.now }),
   });
 }
 

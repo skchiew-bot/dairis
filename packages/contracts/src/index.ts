@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CustomerBurst, SendPauseNext, StruggleAssessment, StruggleCause, StruggleLevel } from "./activity";
-import { AdviceChoice, AssistOffer, DemoSetId, GoldCaseRelevance, OptimizationAdvice, OptimizationMode, PauseOverride, PauseOverrideReason, PendingSource, ResponseValidation } from "./intelligence";
+import { AdviceChoice, AssistOffer, DemoSetId, GoldCaseRelevance, OptimizationAdvice, OptimizationMode, PauseOverride, PauseOverrideReason, PendingSource, ResponseValidation, SavingsSplit } from "./intelligence";
 
 export * from "./activity";
 export * from "./intelligence";
@@ -348,8 +348,13 @@ export const ChatDetail = ChatSummary.extend({
 
 /** POST /v1/chats/{id}/messages. message is null when Airis blocked the draft. */
 // ---------- Reply consolidation: shapes used by sending (docs/reply-consolidation.md sections 2 and 3) ----------
-export const ReplyRule = z.enum(["greeting_only", "waiting_note", "hold", "merge", "exception_link", "exception_document", "exception_payment", "exception_legal", "exception_topic_change"]);
-export const InterventionKind = z.enum(["greeting_warned", "greeting_blocked", "greeting_sent_anyway", "held", "merged", "merged_sent", "sent_after_hold", "exception_sent", "hold_cancelled", "waiting_note_replaced"]);
+/** fragment and follow_up: message optimization advice kinds (docs/behavioral-intelligence.md 5.7). */
+export const ReplyRule = z.enum(["greeting_only", "waiting_note", "hold", "merge", "exception_link", "exception_document", "exception_payment", "exception_legal", "exception_topic_change", "fragment", "follow_up"]);
+/**
+ * The last four are message optimization (docs/behavioral-intelligence.md 5.7, recommend mode): optimization_advised keeps the original and the
+ * recommendation; the agent's decision is a second row with the same advice_id (recommendation_sent, sent_as_written or combined_reply_sent).
+ */
+export const InterventionKind = z.enum(["greeting_warned", "greeting_blocked", "greeting_sent_anyway", "held", "merged", "merged_sent", "sent_after_hold", "exception_sent", "hold_cancelled", "waiting_note_replaced", "optimization_advised", "recommendation_sent", "sent_as_written", "combined_reply_sent"]);
 export const ExceptionKind = z.enum(["link", "document", "payment", "legal", "topic_change"]);
 /** A reply waiting in the chat's hold. dueAt moves on each new part; it never passes capAt (first part + 60 s). */
 export const HeldReply = z.object({
@@ -1829,6 +1834,8 @@ export const WaOverview = z.object({
     netSavingRm: z.number(),
     byNumber: z.array(WaMonthNumber),
   })),
+  /** 5.7: message optimization savings in the live month, confirmed (advice taken) and estimated (avoidable message sent) kept apart, at the configured WhatsApp rates. */
+  savings: SavingsSplit,
   simulated: z.literal(true),
 });
 export type WaOverview = z.infer<typeof WaOverview>;

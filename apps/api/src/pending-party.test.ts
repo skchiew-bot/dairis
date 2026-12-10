@@ -156,7 +156,8 @@ describe("Airis reads the pending party from the delivered reply", () => {
     await post("/v1/channels/whatsapp/webhook", waPayload(PHONES.nadia, text, `pp-${++n}`));
     await app.ctx.engine.settled();
   };
-  const send = async (text: string, s: number) => SendMessageResponse.parse(await app.ctx.engine.send(ID, { text }, "chiew", when(s)));
+  // These replies are about the wait, not the roaming question, so response validation warns on relevance (5.6); the agent sends anyway.
+  const send = async (text: string, s: number) => SendMessageResponse.parse(await app.ctx.engine.send(ID, { text, acknowledgeWarnings: true }, "chiew", when(s)));
   const audits = (a: string) => app.ctx.db.select().from(schema.auditEvents).all().filter((x) => x.action === a);
   const chatSummary = (s: number) => listChats(app.ctx, undefined, when(s)).find((c) => c.id === ID)!;
   async function boot() {

@@ -146,6 +146,29 @@ Agents' replies to a WhatsApp customer are held for a few seconds and merged, so
   7. In Settings, Reply Consolidation, switch Greeting-Only Mode to Block. A greeting-only reply is now refused.
 - **Check it.** `tests/e2e/09-reply-consolidation.spec.ts` runs on its own stack (ports 4024, 4124 and 5187) and writes nine screenshots to `<E2E_OUT_DIR>/whatsapp/`. The backup video runbook shows the WhatsApp Cost tab and the Reply Consolidation settings (its stack starts with consolidation off, so the live chat walk is in spec 09).
 
+## Pacing Exceptions, Response Validation and Message Optimization
+
+These three checks run, in this order, on every `POST /v1/chats/{id}/messages`. The design is `docs/behavioral-intelligence.md`, sections 5.3, 5.5, 5.6 and 5.7. Words, phrase lists and labels are in `packages/scenarios/data/validation.yaml`. Simulated data only, and the Mock provider needs no network.
+
+- **Send pause exceptions (5.3).** With **Essential Bypass** on, a reply with a payment, legal, link or document exception goes out during the pause (audited as `chat.send_pause_exception`). Any other reply gets 409 `send_paused`, which lists `overrideReasons`: Correction, Urgent Safety, Customer Requested and Essential Information. Sending again with `pauseOverride: {reason, note}` goes out when overrides are allowed (audited as `chat.send_pause_override`). Live Chat uses its own pause length when `liveChatPauseSec` is set. These settings are in `GET` and `PUT /v1/settings/pacing`.
+- **Burst guard (5.5).** While the customer is still sending messages, `ChatSummary.burst.settlesAt` says when they will have finished. The first send in a burst gets 409 `burst_settling` with the wording from YAML (audited as `chat.burst_guard_warned`). The next send goes out. Sending with `ignoreBurst: true` goes out at once and is audited as `chat.burst_guard_overridden`. Not on Email, and not when Burst Guard is off.
+- **Response validation (5.6).** Nine criteria: relevance, completeness, accuracy, redundancy, professionalism, compliance, unauthorized commitment, survey solicitation and resolution contribution.
+  - Rules check every criterion, at no AI cost. With a real provider, the model check adds its own column, and a flag from either side counts.
+  - The Mock provider marks the criteria that only the model can judge as `not_assessed`. If the model check fails, the rules still decide.
+  - Each criterion's action is block, warn, guide or off, set in `GET` and `PUT /v1/settings/validation`.
+  - A block never sends. A warn sends only with `acknowledgeWarnings: true` (audited as `chat.validation_acknowledged`). A guide sends and shows the note.
+  - The response carries `validation`. `POST /v1/chats/{id}/messages/check` returns the same validation without sending.
+  - Each check writes `chat.response_validated` with the outcome, action and source of each criterion, the rule version, provider, model and prompt version. Evidence is capped at 80 characters, with NRIC and phone numbers redacted. The full draft is never stored, only its length.
+- **Message optimization (5.7).** `REPLY_CONSOLIDATION_MODE` sets the mode. By default it is **recommend**: nothing is held.
+  - A greeting-only reply, a waiting note, a short fragment or a quick follow-up returns `optimization` advice and is not sent.
+  - Send again with `advice: {adviceId, choice}`: `recommended` sends Airis's version, `original` sends the draft as written, and `combined` sends what is in the reply box.
+  - Airis never recommends a version that drops a figure, date, condition or commitment from the draft.
+  - WhatsApp chats log the advice and the decision in `reply_interventions`, linked by `advice_id`, and audit them as `chat.optimization_advised` and `chat.optimization_decided`.
+  - WhatsApp Cost shows `savings`: confirmed (the advice was taken) kept apart from estimated (an avoidable message went out). Savings are priced at the rates in `GET` and `PUT /v1/settings/whatsapp-rates`.
+  - `REPLY_CONSOLIDATION_MODE=hold` keeps the original hold and merge. The WhatsApp e2e stack sets it.
+- **Who may change it.** Both settings routes need `settings.manage` (403 otherwise). Each real change writes `settings.updated`.
+- **Check it.** `apps/api/src/pacing-exceptions.test.ts`, `apps/api/src/response-validation.test.ts`, `apps/api/src/airis/validation.test.ts` and `apps/api/src/optimization.test.ts`.
+
 ## Articulator AI: Writing for the Customer
 
 Airis coaches how the agent writes, matched to how the customer reads, and learns from the next reply. The design is in `docs/articulator.md`. The words, word lists and demo lines are in `packages/scenarios/data/articulator.yaml`; the Mock provider needs no network. Simulated data only.

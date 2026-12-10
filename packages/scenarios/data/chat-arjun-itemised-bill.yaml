@@ -39,6 +39,10 @@ briefTopics:
 handoverContext:
   openTickets: []
   lastConversation: "No earlier contact in the last 90 days"
+# Response validation's accuracy rule (docs/behavioral-intelligence.md 5.6): verified facts this file already states. Never add new prices.
+facts:
+  - "The itemised November bill goes to the registered email address."
+  - "It lists every call, SMS and data charge."
 journey:
   headline: 1 contact · 1 channel · Today
   contacts:

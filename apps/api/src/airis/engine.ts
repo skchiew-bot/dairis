@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { articlesForChat } from "../live/enrich.js";
 import { schema } from "@dairis/db";
-import { AccountSearchResponse, CheckDraftResponse, OpenCaseResponse, Emotion, RevealResponse, SendMessageResponse, SetWaitingResponse, type AirisPanel, type ArticulateRequest, type CloseChat, type DraftAdvisories, type RevealField } from "@dairis/contracts";
+import { AccountSearchResponse, BurstSettlingError, CheckDraftResponse, OpenCaseResponse, OptimizationAdvice, Emotion, PauseOverrideReason, RevealResponse, SendMessageResponse, SetWaitingResponse, type AdviceChoice, type AirisPanel, type ArticulateRequest, type CloseChat, type DraftAdvisories, type ResponseValidation, type RevealField } from "@dairis/contracts";
 import type { ChatScenario } from "@dairis/scenarios";
 import { AbuseOut, CaseCheckOut, ContextAnalysisOut, EmotionOut, HandoverOut, SuggestOut } from "../ai/types.js";
 import { writeAudit } from "../audit/index.js";
@@ -15,30 +15,44 @@ import { postMessage } from "./messages.js";
 import { buildPanel, scenarioOf } from "./panel.js";
 import { isLiveScenarioId } from "../live/world.js";
 import { airisOf, DEFAULTS, parseTicketDraft, expectedReplies, findTaggedStep, hasBlock, isPolicyStep, nextAgentMessageStep } from "./scripts.js";
-import { patchArticulator, patchState, recordMood, stateOf } from "./state.js";
+import { patchArticulator, patchState, recordMood, stateOf, type ChatState } from "./state.js";
+import { validateResponse } from "./validation.js";
 import { articulateDraft, articulatorCheck, keepDraft, matchArticulated, offeredFor, recordFeedback } from "../articulator/service.js";
 import { draftHash } from "../articulator/rules.js";
 import { findAll } from "@dairis/scenarios";
 import { classify, playbookKey, playbookRun } from "../gold/brief.js";
 import { chatInput, chatMeta, consolidationOn, customerMessageCount } from "../replies/context.js";
-import { logIntervention } from "../replies/history.js";
+import { LIVE_INTERVENTION_PREFIX, logIntervention, loggedChannel } from "../replies/history.js";
+import { adviseDraft } from "../replies/optimize.js";
 import { detectException, holdDue, judge, mergeParts, missingQuestions, topicChanged, type HoldPart } from "../replies/rules.js";
 import { readReplySettings } from "../replies/settings.js";
 import { redact } from "../audit/index.js";
 import { readChatTiming } from "../chats/timing.js";
 import { sendPausedUntil, sendPausedMessage } from "../chats/sendPause.js";
-import { channelRules, sendPauseSecFor } from "../chats/channels.js";
+import { channelRules, customerBurst, sendPauseSecFor } from "../chats/channels.js";
+import { readPacingSettings } from "../chats/pacingSettings.js";
 import { ADVISE_MIN_LENGTH, nextStepDetails, nextStepDue, nextStepFlagFor, nextStepEnabled, nextStepMissing, stepNextStep } from "./nextStep.js";
 import { messagesOf } from "../chats/views.js";
 import { computeWait, reminderTagPattern, waitLevelFor } from "../chats/waiting.js";
 import { dependencyNote, onAgentMessageDelivered } from "../chats/pendingParty.js";
-import { readPacingSettings } from "../chats/pacingSettings.js";
 import { fillAccount, inquiryRows, inquiryViews, needsAuthorisation, relationOf, searchAccounts, RefStore, viewOf, waitingInquiry, MAX_ADDED, accountsOf } from "./inquiries.js";
 
 type ChatRow = typeof schema.chats.$inferSelect;
 type Reason = z.infer<typeof CloseChat>["reason"];
 type Field = z.infer<typeof RevealField>["field"];
 type ActionType = "pulse_check" | "verify_identity" | "request_authorisation";
+/** POST /v1/chats/:id/messages (SendMessage). Tests pass only the fields they need. */
+type SendBody = {
+  text: string;
+  useRewrite?: boolean;
+  sendAnyway?: boolean;
+  skipNextStep?: boolean;
+  articulated?: { style: string };
+  pauseOverride?: { reason: PauseOverrideReason; note?: string };
+  ignoreBurst?: boolean;
+  acknowledgeWarnings?: boolean;
+  advice?: AdviceChoice;
+};
 
 const TOKEN_ANSWER = /^\[answer:[^\]]*\]$/i;
 const REVEAL_TTL_MS = 3000;
@@ -550,27 +564,40 @@ export class Engine {
    * POST /v1/chats/:id/messages. Airis checks the text first; a blocked message never reaches the customer.
    * With reply consolidation on for the chat's queue the reply then goes through the rules of docs/reply-consolidation.md section 3
    * (greeting-only, exceptions, hold and merge); with it off the reply goes out at once, exactly as before. `now` is for tests.
+   *
+   * docs/behavioral-intelligence.md adds, in this order: the cooldown's controlled exceptions (5.3), the burst guard (5.5), message
+   * optimization advice in recommend mode (5.7, rules only), then response validation (5.6) on the text that would go out.
    */
-  send(chatId: string, body: { text: string; useRewrite?: boolean; sendAnyway?: boolean; skipNextStep?: boolean; articulated?: { style: string } }, actor: string, now: Date = new Date()) {
+  send(chatId: string, body: SendBody, actor: string, now: Date = new Date()) {
     return this.lock(chatId, async () => {
       const chat = this.live(chatId);
-      // Message Sent and the Send Pause (docs/send-pause.md): refused before anything is checked, written or audited. Not on a channel without one (Email).
-      const pausedUntil = sendPausedUntil(messagesOf(this.ctx.db, chatId), sendPauseSecFor(chat.channel, readChatTiming(this.ctx).sendPauseSec), now);
-      if (pausedUntil) {
-        const message = sendPausedMessage(pausedUntil, now);
-        throw new HttpError(409, message, { code: "send_paused", message, pausedUntil });
-      }
       const sc = scenarioOf(this.ctx, chat);
       const state = stateOf(chat);
-      const useRewrite = !!body.useRewrite && !!state.lastBlock;
-      const text = useRewrite ? state.lastBlock!.rewrite : body.text;
       const rc = consolidationOn(this.ctx, chat) ? readReplySettings(this.ctx) : null;
+      const recommend = rc?.mode === "recommend";
+      // 5.7: a decision on optimization advice says which text goes out.
+      const decision = recommend && body.advice ? this.adviceDecision(state, body.advice, body.text, rc!) : null;
+      const useRewrite = !decision && !!body.useRewrite && !!state.lastBlock;
+      const text = decision ? decision.text : useRewrite ? state.lastBlock!.rewrite : body.text;
+
+      // Message Sent and the Send Pause (docs/send-pause.md): refused before anything is checked, written or audited, unless the draft is
+      // essential content or the agent gives a reason (5.3). Not on a channel without one (Email).
+      const pacing = readPacingSettings(this.ctx);
+      const pass = this.pauseGate(chat, text, body, pacing, now);
+      // Burst guard (5.5): one warning per burst while the customer is still explaining.
+      const burst = this.burstGate(chat, state, body, pacing, actor, now);
 
       // LM5: the same text again within the debounce time changes nothing and makes no AI call.
       const last = state.lastSend;
-      if (rc && last && last.text === text && last.sendAnyway === !!body.sendAnyway && now.getTime() - Date.parse(last.at) < rc.debounceSeconds * 1000) {
+      if (rc && !decision && last && last.text === text && last.sendAnyway === !!body.sendAnyway && now.getTime() - Date.parse(last.at) < rc.debounceSeconds * 1000) {
         this.audit(actor, "chat.message_debounced", chatId, { length: text.length });
         return SendMessageResponse.parse({ message: null, check: last.check, consolidation: { status: "debounced", rule: null, title: null, text: null, hold: state.hold, delivered: [] } });
+      }
+
+      // Message optimization (5.7, recommend mode): advice before transmission, from the rules alone. Nothing is held or sent.
+      if (recommend && !decision && !useRewrite) {
+        const optimization = this.adviseOptimization(chat, text, actor, now);
+        if (optimization) return SendMessageResponse.parse({ message: null, check: { result: "passed" }, optimization });
       }
 
       // No Next Step (docs/next-step-audit-trail.md): rules only, so a flagged draft costs no model call and no ai_usage row.
@@ -580,24 +607,33 @@ export class Engine {
         return SendMessageResponse.parse({ message: null, check: { result: "passed" }, nextStep: nsFlag });
       }
 
-      const { confidence: _confidence, cacheHit: _hit, ...check } = await checkMessage(this.ctx, chat, text);
+      const { confidence: _confidence, ...raw } = await checkMessage(this.ctx, chat, text);
+      // Response validation (5.6): the rules always run; the check above is the model column. The verdict decides what happens next.
+      const { validation, check, flagged } = validateResponse(this.ctx, { chat, text, check: raw, nextStep: nsFlag, stage: "send", actor });
       const complete = !sc || state.replies >= expectedReplies(sc, chat.step);
-      let message: z.infer<typeof SendMessageResponse>["message"] = null;
 
       if (check.result === "blocked") {
-        const block = { original: text, reason: check.reason ?? "unconfirmed_promise", rewrite: check.rewrite ?? DEFAULTS.rewrite };
-        this.ctx.db.insert(schema.interventions).values({ id: `int-${randomUUID()}`, chatId, kind: "message_block", number: null, original: text, rewrite: block.rewrite, at: new Date().toISOString() }).run();
+        const rewrite = check.rewrite ?? null;
+        this.ctx.db.insert(schema.interventions).values({ id: `int-${randomUUID()}`, chatId, kind: "message_block", number: null, original: text, rewrite, at: new Date().toISOString() }).run();
         const nxt = sc?.steps[chat.step + 1];
         if (sc && complete && nxt?.trigger === "agent_action" && hasBlock(nxt)) {
           this.enterStep(chatId, chat.step + 1);
           await this.settle(chatId);
         }
-        patchState(this.ctx.db, chatId, { lastBlock: block });
+        patchState(this.ctx.db, chatId, { lastBlock: rewrite ? { original: text, reason: check.reason ?? "unconfirmed_promise", rewrite } : null });
         this.ctx.bus.publish({ type: "airis.check", chatId, check });
         this.audit(actor, "chat.message_blocked", chatId, { messageId: null, check: check.result, reason: check.reason ?? null, length: text.length, useRewrite, step: this.mustChat(chatId).step });
-        return SendMessageResponse.parse({ message, check });
+        return SendMessageResponse.parse({ message: null, check, validation });
+      }
+      // Warn: not sent until the agent acknowledges (never a block). Nothing is written but the decision log.
+      if (validation.verdict === "warn") {
+        if (!body.acknowledgeWarnings) return SendMessageResponse.parse({ message: null, check, validation });
+        this.audit(actor, "chat.validation_acknowledged", chatId, { validationId: validation.validationId, criteria: flagged.filter((f) => f.action === "warn").map((f) => f.criterion) });
       }
 
+      // The send is accepted: the cooldown exception or override and the burst override are recorded now, with what they let through.
+      if (pass) this.audit(actor, pass.action, chatId, pass.payload);
+      if (burst) this.audit(actor, "chat.burst_guard_overridden", chatId, burst);
       this.ctx.bus.publish({ type: "airis.check", chatId, check });
       // Send Anyway on a reply the rule would have stopped: the agent stays accountable.
       if (nsFlag) this.audit(actor, "chat.next_step_overridden", chatId, { rule: nsFlag.rule.id, ruleVersion: nsFlag.rule.version, length: text.length, step: chat.step });
@@ -609,17 +645,87 @@ export class Engine {
         const options = style === "articulate" ? offeredFor(chat, text)?.options : undefined;
         this.audit(actor, "articulator.version_used", chatId, { style, draftHash: draftHash(text), ...(options ?? {}) });
       }
-      if (!rc) {
-        // Queue off: the reply goes out at once.
-        const m = await this.postAgent(chatId, text, null, now, useRewrite ? "rewrite" : style ? "adjusted" : "plain");
-        message = { id: m.id, sender: "agent", text: m.text, tag: m.tag, sentAt: m.sentAt, verificationCheck: null, inquiry: null, accountHint: null, readerVerdict: null, articulatorHint: null, customerFacing: true };
-        this.audit(actor, "chat.message_sent", chatId, { messageId: message.id, check: check.result, reason: check.reason ?? null, length: text.length, useRewrite, step: this.mustChat(chatId).step });
-        return SendMessageResponse.parse({ message, check, consolidation: { status: "sent", rule: null, title: null, text: null, hold: null, delivered: [message] } });
+      if (!rc || recommend) {
+        // Queue off, or recommend mode (nothing is held): the reply goes out at once.
+        const message = await this.postAgent(chatId, text, null, now, useRewrite ? "rewrite" : style ? "adjusted" : "plain");
+        if (decision) this.recordDecision(chat, decision, text, message.id, actor, now);
+        if (recommend) patchState(this.ctx.db, chatId, { advice: null, lastSend: { text, sendAnyway: !!body.sendAnyway, at: now.toISOString(), check } });
+        this.audit(actor, "chat.message_sent", chatId, { messageId: message.id, check: check.result, reason: check.reason ?? null, length: text.length, useRewrite, step: this.mustChat(chatId).step, ...(decision ? { adviceId: decision.advice.id, choice: decision.choice } : {}) });
+        return SendMessageResponse.parse({ message, check, validation, consolidation: { status: "sent", rule: decision ? decision.advice.kind : null, title: null, text: null, hold: null, delivered: [message] } });
       }
 
       patchState(this.ctx.db, chatId, { lastBlock: null, lastSend: { text, sendAnyway: !!body.sendAnyway, at: now.toISOString(), check } });
-      return this.consolidate(chat, text, body, check, actor, now);
+      return this.consolidate(chat, text, body, check, actor, now, validation);
     });
+  }
+
+  /**
+   * 5.3: while the cooldown runs, essential content (an enabled payment, legal, link or document exception) goes out when essentialBypass
+   * is on; otherwise a resend with pauseOverride goes out when overridesAllowed. Anything else is the 409, listing the override reasons.
+   * Returns the audit row to write once the send is accepted, or null when there is no cooldown.
+   */
+  private pauseGate(chat: ChatRow, text: string, body: SendBody, pacing: ReturnType<typeof readPacingSettings>, now: Date): { action: string; payload: Record<string, unknown> } | null {
+    const pausedUntil = sendPausedUntil(messagesOf(this.ctx.db, chat.id), sendPauseSecFor(chat.channel, readChatTiming(this.ctx).sendPauseSec, pacing.liveChatPauseSec), now);
+    if (!pausedUntil) return null;
+    const kind = pacing.essentialBypass ? detectException(text, readReplySettings(this.ctx).exceptions) : null;
+    if (kind) return { action: "chat.send_pause_exception", payload: { kind, pausedUntil } };
+    if (body.pauseOverride && pacing.overridesAllowed) return { action: "chat.send_pause_override", payload: { reason: body.pauseOverride.reason, note: body.pauseOverride.note ?? null, pausedUntil } };
+    const message = sendPausedMessage(pausedUntil, now);
+    const labels = this.ctx.scenarios.validation.pacing.overrideReasons;
+    const overrideReasons = pacing.overridesAllowed ? PauseOverrideReason.options.map((reason) => ({ reason, label: labels[reason] })) : [];
+    throw new HttpError(409, message, { code: "send_paused", message, pausedUntil, overrideReasons });
+  }
+
+  /** 5.5: a send while the customer's burst is still settling gets one 409 per burst (audited chat.burst_guard_warned). ignoreBurst sends. */
+  private burstGate(chat: ChatRow, state: ChatState, body: SendBody, pacing: ReturnType<typeof readPacingSettings>, actor: string, now: Date): Record<string, unknown> | null {
+    if (pacing.burstGuard !== "warn") return null;
+    const burst = customerBurst(chat, messagesOf(this.ctx.db, chat.id), this.ctx.scenarios.channels, { settleSec: pacing.burstSettleSec, now });
+    if (!burst?.settlesAt) return null;
+    if (body.ignoreBurst) return { count: burst.count, firstAt: burst.firstAt, settlesAt: burst.settlesAt };
+    if (state.burstWarned === burst.firstAt) return null;
+    patchState(this.ctx.db, chat.id, { burstWarned: burst.firstAt });
+    this.audit(actor, "chat.burst_guard_warned", chat.id, { count: burst.count, firstAt: burst.firstAt, settlesAt: burst.settlesAt });
+    const seconds = Math.max(1, Math.ceil((Date.parse(burst.settlesAt) - now.getTime()) / 1000));
+    const message = this.ctx.scenarios.validation.pacing.burstSettling.replace("{count}", String(burst.count)).replace("{seconds}", String(seconds));
+    throw new HttpError(409, message, BurstSettlingError.parse({ code: "burst_settling", message, settlesAt: burst.settlesAt, count: burst.count }));
+  }
+
+  /** 5.7: the advice for a draft, kept in reply_interventions (WhatsApp) and the chat state until the agent decides. Null when none applies. */
+  private adviseOptimization(chat: ChatRow, text: string, actor: string, now: Date): OptimizationAdvice | null {
+    const draft = adviseDraft(this.ctx, chat, text, stateOf(this.mustChat(chat.id)).suggestion, now);
+    if (!draft) return null;
+    const at = now.toISOString();
+    const id = loggedChannel(this.ctx, chat) ? `${LIVE_INTERVENTION_PREFIX}${randomUUID()}` : `adv-${randomUUID()}`;
+    logIntervention(this.ctx, chat, { id, kind: "optimization_advised", rule: draft.kind, originals: [text], finalText: null, recommendation: draft.recommendation, adviceId: id, actorId: actor, at });
+    patchState(this.ctx.db, chat.id, { advice: { id, kind: draft.kind, original: text, recommendation: draft.recommendation, substantive: draft.substantive, at } });
+    this.audit(actor, "chat.optimization_advised", chat.id, { adviceId: id, kind: draft.kind, substantive: draft.substantive, recommended: !!draft.recommendation, preserved: draft.preserved.length, length: text.length });
+    return OptimizationAdvice.parse({ adviceId: id, ...draft });
+  }
+
+  /** The text a decision on advice sends. 409 when the advice is not this chat's current advice, or the choice is not available. */
+  private adviceDecision(state: ChatState, choice: NonNullable<SendBody["advice"]>, typed: string, rc: ReturnType<typeof readReplySettings>) {
+    const advice = state.advice;
+    if (!advice || advice.id !== choice.adviceId) throw new HttpError(409, "This advice is no longer current. Send the reply again.");
+    if (choice.choice === "recommended") {
+      if (!advice.recommendation) throw new HttpError(409, this.ctx.scenarios.validation.optimization.keepWriting);
+      return { advice, choice: choice.choice, text: advice.recommendation };
+    }
+    if (choice.choice === "original") {
+      if (advice.kind === "greeting_only" && rc.greetingMode === "block") throw new HttpError(409, this.ctx.scenarios.waCost.notices.greetingBlocked.text);
+      return { advice, choice: choice.choice, text: advice.original };
+    }
+    return { advice, choice: choice.choice, text: typed };
+  }
+
+  /** The decision row (same advice_id as the advice row) and its audit. A substantive recommendation sent is the agent's approval. */
+  private recordDecision(chat: ChatRow, decision: NonNullable<ReturnType<Engine["adviceDecision"]>>, finalText: string, messageId: string, actor: string, now: Date) {
+    const at = now.toISOString();
+    const { advice, choice } = decision;
+    const kind = choice === "recommended" ? "recommendation_sent" : choice === "original" ? "sent_as_written" : "combined_reply_sent";
+    const outcome = choice === "original" ? "estimated" : "confirmed";
+    const approved = choice === "recommended" && advice.substantive;
+    logIntervention(this.ctx, chat, { kind, rule: advice.kind, originals: [advice.original], finalText, recommendation: advice.recommendation, adviceId: advice.id, avoided: outcome === "confirmed" ? 1 : 0, outcome, approvedBy: approved ? actor : null, approvedAt: approved ? at : null, actorId: actor, at });
+    this.audit(actor, "chat.optimization_decided", chat.id, { adviceId: advice.id, kind: advice.kind, choice, outcome, approved, messageId });
   }
 
   /**
@@ -658,7 +764,7 @@ export class Engine {
   }
 
   /** Reply rules for a reply that passed the Airis check: greeting-only, exceptions, then the hold (docs/reply-consolidation.md section 3). */
-  private async consolidate(chat: ChatRow, text: string, body: { sendAnyway?: boolean }, check: z.infer<typeof SendMessageResponse>["check"], actor: string, now: Date) {
+  private async consolidate(chat: ChatRow, text: string, body: { sendAnyway?: boolean }, check: z.infer<typeof SendMessageResponse>["check"], actor: string, now: Date, validation: ResponseValidation | null = null) {
     const chatId = chat.id;
     const wa = this.ctx.scenarios.waCost;
     const rc = readReplySettings(this.ctx);
@@ -666,7 +772,7 @@ export class Engine {
     const j = judge(this.ctx, chat.customerId, text);
     const at = now.toISOString();
     const log = (kind: string, rule: string | null, originals: string[], finalText: string | null, avoided = 0) => logIntervention(this.ctx, chat, { kind, rule, originals, finalText, avoided, actorId: actor, at });
-    const done = (message: z.infer<typeof SendMessageResponse>["message"], c: unknown) => SendMessageResponse.parse({ message, check, consolidation: c });
+    const done = (message: z.infer<typeof SendMessageResponse>["message"], c: unknown) => SendMessageResponse.parse({ message, check, consolidation: c, validation });
 
     if (j.kind === "greeting_only") {
       if (rc.greetingMode === "block" || !body.sendAnyway) {
@@ -802,7 +908,8 @@ export class Engine {
     const n = rc.greetingMode === "block" ? wa.notices.greetingBlocked : wa.notices.greetingWarning;
     return {
       greetingOnly: j.kind === "greeting_only" ? { mode: rc.greetingMode, title: n.title, text: n.text } : null,
-      waitingNote: j.kind === "waiting_note" ? wa.notices.waitingNote : null,
+      // Recommend mode (5.7) holds nothing, so the waiting note copy is the optimization advice, not "will be held".
+      waitingNote: j.kind !== "waiting_note" ? null : rc.mode === "recommend" ? { title: this.ctx.scenarios.validation.optimization.advice.waiting_note.title, text: this.ctx.scenarios.validation.optimization.advice.waiting_note.text } : wa.notices.waitingNote,
       bundledQuestions: missing.length ? { title: wa.notices.bundledQuestions.title, missing } : null,
       exception: exKind ? { kind: exKind, label: rc.exceptions.find((e) => e.kind === exKind)?.label ?? exKind } : null,
       cacheHit,
@@ -827,11 +934,14 @@ export class Engine {
   checkDraft(chatId: string, text: string, actor: string) {
     return this.lock(chatId, async () => {
       const chat = this.live(chatId);
-      const { confidence: _confidence, cacheHit, ...check } = await checkMessage(this.ctx, chat, text);
+      const { confidence: _confidence, ...raw } = await checkMessage(this.ctx, chat, text);
+      const cacheHit = raw.cacheHit;
       const nextStep = this.nextStepFlagOf(chat, text);
+      // 5.6: the same validation sending runs (stage "check" in the decision log); the check field is derived from its verdict.
+      const { validation, check } = validateResponse(this.ctx, { chat, text, check: raw, nextStep, stage: "check", actor });
       this.audit(actor, "chat.draft_checked", chatId, { result: check.result, reason: check.reason ?? null, length: text.length, ...(nextStepEnabled(this.ctx) && nextStepDue(this.ctx, chat) && stepNextStep(this.ctx, chat) ? { nextStep: !!nextStep } : {}), ...(consolidationOn(this.ctx, chat) ? { cacheHit } : {}) });
       const articulator = await articulatorCheck(this.ctx, this.mustChat(chatId), text, actor);
-      return CheckDraftResponse.parse({ chatId, text, check, advisories: consolidationOn(this.ctx, chat) ? this.advisories(chat, text, cacheHit) : null, articulator, nextStep });
+      return CheckDraftResponse.parse({ chatId, text, check, validation, advisories: consolidationOn(this.ctx, chat) ? this.advisories(chat, text, cacheHit) : null, articulator, nextStep });
     });
   }
 

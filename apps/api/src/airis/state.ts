@@ -96,6 +96,10 @@ export interface ChatState {
   moods?: Array<{ mood: string; at: string }>;
   /** Proactive assistance (5.8): the offer Airis made when the level rose. Cleared when the level returns to none. */
   assist?: AssistOffer | null;
+  /** Burst guard (docs/behavioral-intelligence.md 5.5): the firstAt of the burst already warned about, so each burst warns once. */
+  burstWarned?: string | null;
+  /** Message optimization (5.7, recommend mode): the advice waiting for the agent's decision. Cleared when a reply goes out. */
+  advice?: { id: string; kind: "greeting_only" | "waiting_note" | "fragment" | "follow_up"; original: string; recommendation: string | null; substantive: boolean; at: string } | null;
 }
 
 /** How many mood changes the chat state keeps. */

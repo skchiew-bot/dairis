@@ -10,11 +10,7 @@ export const STABLE_PROMPT_TOKENS = 110;
 import type { AbuseInput, AirisModel, AirisRunResult, AirisTask, EvaluateInput, MessageCheckInput, PlayCustomerInput, PlaybookDraftInput, ScenarioInput, SurveyInsightInput, SurveyReplyInput } from "./types.js";
 import { mockPlaybookDraft } from "../gold/draft.js";
 
-/** Unconfirmed-promise phrases the demo policy blocks. */
-const PROMISE = /\b(guarantee[ds]?|promise[ds]?|100\s?%)|won[’']?t pay anything|will not pay anything|\bsaya (jamin|janji)\b|\bdijamin\b|保证|承诺/i;
-/** Unprofessional agent language the demo policy blocks: dismissive, blaming, insulting or slangy replies. */
-const UNPROFESSIONAL = /\b(your problem|not my problem|not my job|your fault|you should have known|stupid|idiots?|dumb|useless|shut up|whatever|figure it out|deal with it|so what|wtf|damn|crap|sucks|bro|dude|lol)\b|can[’']?t be bothered|none of my business/i;
-const PROFESSIONAL_REWRITE = "I understand this is frustrating. Let me look into it and explain what we can do next.";
+import { PROFESSIONAL_REWRITE, PROMISE, UNPROFESSIONAL } from "../airis/policyRules.js";
 const ABUSE_MARKER = "[abusive language removed]";
 const ABUSE_WORDS = /\b(idiots?|stupid|useless|morons?|shut up)\b/i;
 

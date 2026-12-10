@@ -12,6 +12,7 @@ import { KbFile, LiveFile, liveIssues } from "./live.js";
 import { AgentActivityFile, agentActivityIssues } from "./agentActivity.js";
 import { ChannelsFile, ScenarioChannel } from "./channels.js";
 import { PendingPartyFile, pendingPartyIssues } from "./pendingParty.js";
+import { ScenarioFacts, ValidationFile } from "./validation.js";
 
 export * from "./replyRules.js";
 export * from "./live.js";
@@ -22,6 +23,7 @@ export * from "./nextStep.js";
 export * from "./agentActivity.js";
 export * from "./channels.js";
 export * from "./pendingParty.js";
+export * from "./validation.js";
 
 /** Scenario content for the simulator, the seed and the tests. One source: packages/scenarios/data/*.yaml. */
 export const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "data");
@@ -75,6 +77,8 @@ export const ChatScenario = z.object({
   handoverSummary: z.string(),
   /** FR1: the open tickets and the last conversation line the Agent Brief's handover block shows (docs/reply-consolidation.md section 4). */
   handoverContext: z.object({ openTickets: z.array(z.object({ id: z.string(), title: z.string() })), lastConversation: z.string().min(1) }),
+  /** Response validation's accuracy rule (docs/behavioral-intelligence.md 5.6): the verified facts of this case, taken from what this file already says. */
+  facts: ScenarioFacts,
   /** The queue (team) the chat is routed to; one of the businessNumbers queues in whatsapp-cost.yaml. */
   queue: z.string().default("Kirana Care EN"),
   journey: z.object({ headline: z.string(), contacts: z.array(z.object({ date: z.string(), channel: z.string(), summary: z.string() })) }),
@@ -491,6 +495,7 @@ export function loadScenarios() {
     agentActivity,
     channels: ChannelsFile.parse(read("channels.yaml")),
     pendingParty,
+    validation: ValidationFile.parse(read("validation.yaml")),
   };
 }
 

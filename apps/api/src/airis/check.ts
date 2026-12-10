@@ -5,6 +5,7 @@ import { schema } from "@dairis/db";
 import type { InteractionChannel, MessageCheck } from "@dairis/contracts";
 import { MessageCheckOut } from "../ai/types.js";
 import { redact } from "../audit/index.js";
+import { caseFacts } from "./facts.js";
 import type { AppContext } from "../context.js";
 import { chatInput, chatMeta, consolidationOn, customerMessageCount } from "../replies/context.js";
 import { parseHandover } from "./scripts.js";
@@ -29,7 +30,7 @@ const MAX_CACHED_CHECKS = 20;
  * version and a hash of the draft: a repeat is a cache hit (no model call, an ai_usage row with cache_hit and audit ai.cache_hit), and the
  * model gets { summary, last } instead of the transcript. With it off nothing here changes.
  */
-export async function checkMessage(ctx: AppContext, chat: { id: string; scenarioId: string; step: number; state: string; channel: InteractionChannel }, text: string): Promise<z.infer<typeof MessageCheck> & { confidence: number; cacheHit: boolean }> {
+export async function checkMessage(ctx: AppContext, chat: { id: string; scenarioId: string; step: number; state: string; channel: InteractionChannel }, text: string): Promise<z.infer<typeof MessageCheck> & Pick<MessageCheckOut, "criteria"> & { confidence: number; cacheHit: boolean; model: string }> {
   const sc = scenarioOf(ctx, chat);
   const base = { scenarioId: sc?.id ?? null, step: chat.step, text };
   const on = consolidationOn(ctx, chat);
@@ -37,14 +38,15 @@ export async function checkMessage(ctx: AppContext, chat: { id: string; scenario
   if (on) {
     const version = stateOf(chat).analysis?.version ?? customerMessageCount(ctx, chat.id);
     key = `${version}:${createHash("sha1").update(text).digest("hex")}`;
-    const hit = stateOf(chat).checkCache[key];
+    const hit = stateOf(chat).checkCache[key] as MessageCheckOut | undefined;
     if (hit) {
       ctx.ai.recordCacheHit("message_check", { ...chatMeta(ctx, chat), version });
-      return { ...hit, confidence: 1, cacheHit: true };
+      return { ...hit, confidence: 1, cacheHit: true, model: ctx.ai.modelFor(chat.id) };
     }
   }
   // The Mock provider's input (and so its token count and cost) stays exactly as it was when consolidation is off.
-  const full = ctx.ai.providerFor(chat.id) === "mock" ? base : { ...base, intent: sc ? parseHandover(sc.handoverSummary).intent : null, customerName: sc?.customer.maskedName ?? null, transcript: recentTranscript(ctx, chat.id) };
+  // A real provider also gets the case facts, so response validation can judge accuracy (docs/behavioral-intelligence.md 5.6).
+  const full = ctx.ai.providerFor(chat.id) === "mock" ? base : { ...base, intent: sc ? parseHandover(sc.handoverSummary).intent : null, customerName: sc?.customer.maskedName ?? null, transcript: recentTranscript(ctx, chat.id), facts: caseFacts(ctx, chat) };
   const input = on ? chatInput(ctx, chat, full) : full;
   const run = await ctx.ai.run("message_check", input, MessageCheckOut, chatMeta(ctx, chat));
   if (on && run.confidence > 0) {
@@ -53,5 +55,5 @@ export async function checkMessage(ctx: AppContext, chat: { id: string; scenario
     for (const k of Object.keys(cache).slice(0, Math.max(0, Object.keys(cache).length - MAX_CACHED_CHECKS))) delete cache[k];
     patchState(ctx.db, chat.id, { checkCache: cache });
   }
-  return { ...run.output, confidence: run.confidence, cacheHit: false };
+  return { ...run.output, confidence: run.confidence, cacheHit: false, model: run.model };
 }

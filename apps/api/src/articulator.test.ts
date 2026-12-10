@@ -591,7 +591,7 @@ describe("the simulator process with Live Production switched on", () => {
 
 describe("a held reply keeps the Articulator AI tag when it was sent as an offered version", () => {
   it("tags a single held part, but a merged delivery keeps its Replies Sent as 1 tag", async () => {
-    const app = await makeTestApp({ AIRIS_AUTO_DELAY_MS: 0, REPLY_CONSOLIDATION: "on" });
+    const app = await makeTestApp({ AIRIS_AUTO_DELAY_MS: 0, REPLY_CONSOLIDATION: "on", REPLY_CONSOLIDATION_MODE: "hold" });
     try {
       const p = (url: string, payload?: object) => app.inject({ method: "POST", url, payload });
       await p("/v1/agents/chiew/status", { status: "available" });
@@ -605,7 +605,8 @@ describe("a held reply keeps the Articulator AI tag when it was sent as an offer
       expect(sent.json().message.tag).toBe("Adjusted by Articulator AI");
 
       const c2 = ArticulatorCheck.parse((await p(`/v1/chats/${MEI}/messages/check`, { text: "Your FUP and MNP are done, so I will confirm it." })).json().articulator);
-      await p(`/v1/chats/${MEI}/messages`, { text: c2.versions.find((x) => x.style === "simpler")!.text, articulated: { style: "simpler" } });
+      // Fair usage and number transfer are off this WiFi case: response validation warns on relevance, so the agent acknowledges it.
+      await p(`/v1/chats/${MEI}/messages`, { text: c2.versions.find((x) => x.style === "simpler")!.text, articulated: { style: "simpler" }, acknowledgeWarnings: true });
       await p(`/v1/chats/${MEI}/messages`, { text: "Does 10 am to 12 pm work for you?" });
       const merged = await p(`/v1/chats/${MEI}/hold/send`);
       expect(merged.json().message.tag).toMatch(/2 Replies Sent as 1/);

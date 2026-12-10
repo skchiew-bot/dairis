@@ -52,9 +52,36 @@ export function recordServiceMessage(ctx: AppContext, chat: ChatLike, sender: "a
  * One reply_interventions row (AU1). originals are the texts before the change; finalText is what the customer got. The log feeds the
  * WhatsApp Cost figures (messages avoided), so a channel with no per-message charge (Live Chat) holds and merges replies without a row.
  */
-export function logIntervention(ctx: AppContext, chat: ChatLike, entry: { kind: string; rule: string | null; originals: string[]; finalText: string | null; avoided?: number; actorType?: "agent" | "airis" | "bot"; actorId: string; at: string }) {
-  if (!channelRules(chat.channel).messagingCost) return;
-  if (isLiveScenarioId(ctx, chat.scenarioId)) return;
+export function logIntervention(
+  ctx: AppContext,
+  chat: ChatLike,
+  entry: {
+    kind: string;
+    rule: string | null;
+    originals: string[];
+    finalText: string | null;
+    avoided?: number;
+    actorType?: "agent" | "airis" | "bot";
+    actorId: string;
+    at: string;
+    // Message optimization (docs/behavioral-intelligence.md 5.7): the advice row and the decision row share advice_id.
+    id?: string;
+    adviceId?: string | null;
+    recommendation?: string | null;
+    approvedBy?: string | null;
+    approvedAt?: string | null;
+    outcome?: "confirmed" | "estimated" | null;
+  },
+): string | null {
+  if (!loggedChannel(ctx, chat)) return null;
   const queue = queueOfScenario(ctx, chat.scenarioId);
-  ctx.db.insert(schema.replyInterventions).values({ id: `${LIVE_INTERVENTION_PREFIX}${randomUUID()}`, at: entry.at, chatId: chat.id, queue, numberId: numberOfQueue(ctx, queue), actorType: entry.actorType ?? "agent", actorId: entry.actorId, kind: entry.kind, rule: entry.rule, originals: JSON.stringify(entry.originals), finalText: entry.finalText, messagesAvoided: entry.avoided ?? 0 }).run();
+  const id = entry.id ?? `${LIVE_INTERVENTION_PREFIX}${randomUUID()}`;
+  ctx.db
+    .insert(schema.replyInterventions)
+    .values({ id, at: entry.at, chatId: chat.id, queue, numberId: numberOfQueue(ctx, queue), actorType: entry.actorType ?? "agent", actorId: entry.actorId, kind: entry.kind, rule: entry.rule, originals: JSON.stringify(entry.originals), finalText: entry.finalText, messagesAvoided: entry.avoided ?? 0, adviceId: entry.adviceId ?? null, recommendation: entry.recommendation ?? null, approvedBy: entry.approvedBy ?? null, approvedAt: entry.approvedAt ?? null, outcome: entry.outcome ?? null })
+    .run();
+  return id;
 }
+
+/** Whether a chat's interventions are logged: a channel that charges per message (WhatsApp), Simulator (Kirana) chats only. */
+export const loggedChannel = (ctx: AppContext, chat: Pick<ChatLike, "channel" | "scenarioId">) => !!channelRules(chat.channel).messagingCost && !isLiveScenarioId(ctx, chat.scenarioId);

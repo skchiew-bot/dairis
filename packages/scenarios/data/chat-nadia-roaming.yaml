@@ -37,6 +37,12 @@ handoverSummary: |-
 handoverContext:
   openTickets: []
   lastConversation: "2 Dec · Email: asked why the bill was RM 89.00; resolved (DEMO-103871)"
+# Response validation's accuracy rule (docs/behavioral-intelligence.md 5.6): verified facts this file already states. Never add new prices.
+facts:
+  - "Asia Roam 7D is RM 38 for 7 days with 5 GB of data."
+  - "You’re only charged once Asia Roam starts."
+  - "The last bill was RM 89.00 (DEMO-103871, resolved on 2 Dec)."
+  - "Asia Roam 7D is scheduled from 14 Dec."
 journey:
   headline: 2 contacts · 2 channels · 8 days
   contacts:

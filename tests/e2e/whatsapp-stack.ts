@@ -33,6 +33,8 @@ const env = (): NodeJS.ProcessEnv => ({
   LIVE_PERSONA_ORDER: "",
   CHAT_REMINDERS: "off",
   REPLY_CONSOLIDATION: "off",
+  // Spec 09 turns the queues on and tests the automatic hold and merge (docs/behavioral-intelligence.md 5.7: recommend is the default).
+  REPLY_CONSOLIDATION_MODE: "hold",
   SEND_PAUSE: "off",
   NEXT_STEP_CHECK: "off",
   KEEP_WARM: "off",
