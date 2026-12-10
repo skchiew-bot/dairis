@@ -45,6 +45,15 @@ Started 11 Dec 2026 on branch `platform/channels`. The APICTA demo on `main` is 
   - **How strictly:** capital and small letters must match or not; symbols such as `'`, `-` and `/` must be typed as stored or are ignored; spaces count or are ignored; accents match plain letters or not. Names with symbols are the reason these are separate settings.
   - **Records:** every verification is audited with the method, the rule used and the result, and the verified flag is passed on to later flows.
 
+- **Attachments are read where the client chooses** (`AttachmentPolicy`), set per flow with a client default above it.
+  - **Route:** `local_only` (the file never leaves the client's own environment: an AI farm running Ollama or another locally hosted model), `local_first` (local, with an external fallback only if the client allows it), or `external_only` (an external AI provider).
+  - **Personal data stays local.** With `piiAlwaysLocal` on, an attachment found to hold personal data is read locally whatever the route says, and never falls back to external.
+  - **Tasks:** malware scan, read text (OCR), classify, extract fields, summarise, check validity. The flow picks which run.
+  - **Limits:** allowed file types and a size cap are checked before any AI sees the file.
+  - **Endpoints are named secrets,** never addresses or keys on the flow.
+  - **Result:** the output comes back into the flow as variables and onto the case (`AttachmentResult`), with the confidence and whether personal data was found. Low confidence or a failure hands the item to a person. Every result records which route handled it, and the audit trail keeps it.
+  - **Fits the existing farm design:** the data warden sits after Airis, sends attachments and personal data to the farm, and workload management picks a free machine and the model that tested best for that file type. This is not in the repo yet.
+
 ## Found in the current webhook
 
 `POST /v1/channels/whatsapp/webhook` answers 404 for any number that is not already a customer. A real channel must find or create the customer from the sender. This is the first behaviour to change.

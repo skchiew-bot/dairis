@@ -478,3 +478,24 @@ describe("verification match rules", () => {
     expect(c.VerificationSource.options).toEqual(["api", "rpa", "agent"]);
   });
 });
+
+describe("attachment processing policy", () => {
+  const base = { tasks: ["malware_scan", "extract_fields"], piiAlwaysLocal: true, maxBytes: 10_000_000, allowedMimes: ["application/pdf", "image/jpeg"] };
+  it("accepts local only, local first with a fallback, and external only", () => {
+    expect(c.AttachmentPolicy.safeParse({ ...base, route: "local_only", localEndpointRef: "farm-ollama" }).success).toBe(true);
+    expect(c.AttachmentPolicy.safeParse({ ...base, route: "local_first", localEndpointRef: "farm-ollama", fallbackToExternal: true, externalProviderRef: "anthropic" }).success).toBe(true);
+    expect(c.AttachmentPolicy.safeParse({ ...base, route: "external_only", externalProviderRef: "anthropic" }).success).toBe(true);
+  });
+  it("refuses a route that is missing what it needs", () => {
+    expect(c.AttachmentPolicy.safeParse({ ...base, route: "local_only" }).success).toBe(false);
+    expect(c.AttachmentPolicy.safeParse({ ...base, route: "external_only" }).success).toBe(false);
+    expect(c.AttachmentPolicy.safeParse({ ...base, route: "local_first", localEndpointRef: "farm-ollama", fallbackToExternal: true }).success).toBe(false);
+  });
+  it("keeps a local-only route local", () => {
+    expect(c.AttachmentPolicy.safeParse({ ...base, route: "local_only", localEndpointRef: "farm-ollama", externalProviderRef: "anthropic" }).success).toBe(false);
+  });
+  it("records which route handled an attachment", () => {
+    expect(c.AttachmentResult.safeParse({ attachmentId: "a1", task: "extract_fields", routeUsed: "local", status: "done", output: { name: "A" }, confidence: 0.9, piiFound: true }).success).toBe(true);
+    expect(c.AttachmentResult.safeParse({ attachmentId: "a1", task: "extract_fields", routeUsed: "cloud", status: "done", output: {}, confidence: null, piiFound: false }).success).toBe(false);
+  });
+});

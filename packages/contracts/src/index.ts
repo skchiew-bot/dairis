@@ -2138,3 +2138,46 @@ export const VerificationMatch = z
     if (m.mode === "full" && m.count !== undefined) ctx.addIssue({ code: "custom", path: ["count"], message: "A full match takes no count" });
   });
 export type VerificationMatch = z.infer<typeof VerificationMatch>;
+
+// ---------- attachment processing policy (docs/channels.md) ----------
+/** Where an attachment may be read: only inside the client's own environment, local first with an optional external fallback, or an external AI provider. */
+export const AttachmentRoute = z.enum(["local_only", "local_first", "external_only"]);
+export type AttachmentRoute = z.infer<typeof AttachmentRoute>;
+/** What the flow wants done with an attachment. */
+export const AttachmentTask = z.enum(["malware_scan", "read_text", "classify", "extract_fields", "summarise", "check_validity"]);
+export type AttachmentTask = z.infer<typeof AttachmentTask>;
+/**
+ * Set per flow (a client default can sit above it). Endpoint and provider are named secrets, never addresses or keys.
+ * piiAlwaysLocal: an attachment found to hold personal data stays local whatever the route says.
+ */
+export const AttachmentPolicy = z
+  .object({
+    route: AttachmentRoute,
+    tasks: z.array(AttachmentTask).min(1).max(6),
+    piiAlwaysLocal: z.boolean(),
+    /** local_first only: may a failed or busy local run go to the external provider? Never for attachments with personal data when piiAlwaysLocal is on. */
+    fallbackToExternal: z.boolean().optional(),
+    localEndpointRef: z.string().min(1).max(80).optional(),
+    externalProviderRef: z.string().min(1).max(80).optional(),
+    maxBytes: z.number().int().min(1).max(100_000_000),
+    allowedMimes: z.array(z.string().min(3).max(100)).min(1).max(40),
+  })
+  .superRefine((p, ctx) => {
+    const need = (ok: boolean, path: string, message: string) => ok || ctx.addIssue({ code: "custom", path: [path], message });
+    if (p.route !== "external_only") need(!!p.localEndpointRef, "localEndpointRef", "A local route needs the local AI endpoint");
+    if (p.route === "external_only" || (p.route === "local_first" && p.fallbackToExternal)) need(!!p.externalProviderRef, "externalProviderRef", "An external route needs the external provider");
+    if (p.route === "local_only") need(!p.externalProviderRef && !p.fallbackToExternal, "route", "A local-only route cannot name an external provider");
+  });
+export type AttachmentPolicy = z.infer<typeof AttachmentPolicy>;
+/** What comes back into the flow and the case. Which route did the work is always recorded. */
+export const AttachmentResult = z.object({
+  attachmentId: z.string(),
+  task: AttachmentTask,
+  routeUsed: z.enum(["local", "external"]),
+  status: z.enum(["done", "failed", "needs_human"]),
+  /** Extracted fields or a summary, as text values the flow can use. */
+  output: z.record(z.string(), z.string()),
+  confidence: z.number().min(0).max(1).nullable(),
+  piiFound: z.boolean(),
+});
+export type AttachmentResult = z.infer<typeof AttachmentResult>;
