@@ -21,6 +21,10 @@ describe("Workbench activity labels", () => {
     expect(burstNote({ count: 4, firstAt: "2026-12-10T02:00:00.000Z", lastAt: "2026-12-10T02:00:20.400Z" })).toBe("4 messages in 20 s");
   });
 
+  it("never writes a burst as 0 s: under half a second reads 1 s, as the composer's burst line says 1 second", () => {
+    expect(burstNote({ count: 3, firstAt: "2026-12-10T02:00:00.000Z", lastAt: "2026-12-10T02:00:00.400Z" })).toBe("3 messages in 1 s");
+  });
+
   it("names the customer waiting longest in the send pause line, and ticks with the clock", () => {
     const next = { chatId: "C-2", customerName: "Mei Ling", channel: "whatsapp" as const, waitingSince: "2026-12-10T01:58:40.000Z" };
     expect(pauseLine(next, 24, T)).toEqual({ name: "Mei Ling", waited: "1:20", text: " has waited 1:20. Send unlocks in 0:24, or as soon as the customer replies." });

@@ -60,7 +60,8 @@ export function ValidationPanel({ view, sent, busy, locked, blockShownAbove, onA
     );
   }
   const block = view.verdict === "block";
-  const warn = view.verdict === "warn";
+  // A reply that already went out (Send Anyway) asks for no decision: its warnings read as guidance, with no Send Anyway on an empty box.
+  const warn = view.verdict === "warn" && !sent;
   const line = block ? "var(--status-critical-bg)" : warn ? "#E0A526" : "var(--purple-200)";
   const bg = block ? "#FEF1EF" : warn ? "#FFF8E6" : "var(--purple-100)";
   const title = block ? "Airis Stopped This Reply" : warn ? "Airis Warns Before Sending" : sent ? "Sent · Guidance from Airis" : "Guidance from Airis";
