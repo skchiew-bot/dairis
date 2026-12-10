@@ -187,7 +187,7 @@ export function Conversation(props: {
   detail: ChatDetailT; panel: Loadable<AirisPanel>; revealed: Revealed | null; revealNote: string | null; actionNote: string | null; busy: boolean; agentName: string;
   onReveal: (f: FieldName, inquiry?: number) => void; onSend: (text: string, useRewrite?: boolean, sendAnyway?: boolean, articulated?: ArticulatedSend, skipNextStep?: boolean) => Promise<SendMessageResponseT | null>; onSendHeldNow: () => void; onEditHeld: () => Promise<string | null>; debounceSeconds: number; onAct: (t: "verify_identity" | "pulse_check", inquiry?: number) => void; onClose: (r: CloseReason) => void; onQuiet: (quiet: boolean) => void;
   onSelectInquiry: (n: number) => void; onAddInquiry: () => void; onLookUp: (query: string, messageId: string) => void; onAnotherAccount: () => void; onKeep: (draftHash: string) => void;
-  onSetWaiting: (on: "agent" | "customer") => void; waitingNote: string | null;
+  onSetWaiting: (on: "agent" | "customer" | "internal" | "external") => void; waitingNote: string | null;
   /** Agent Activity: told only whether the reply box is empty, never what it holds. */
   onDraftEmpty?: (empty: boolean) => void;
   /** Opens another chat (the customer named in the send pause line). */

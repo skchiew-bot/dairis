@@ -192,7 +192,7 @@ export function useWorkbench(agentId: string) {
   };
 
   /** Waiting for Agent / Customer switch: the API stores it; the chat and the inbox are fetched again. A 409 shows its message under the header. */
-  const setWaitingOn = async (on: "agent" | "customer") => {
+  const setWaitingOn = async (on: "agent" | "customer" | "internal" | "external") => {
     const id = selected.current;
     if (!id) return;
     setBusy(true);

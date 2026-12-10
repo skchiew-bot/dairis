@@ -97,7 +97,7 @@ export const keepArticulator = (id: string, draftHash: string) => post(`/v1/chat
 /** Articulate (docs/articulate-button.md): the draft rewritten in the chosen language, tone and level. */
 export const articulateDraft = (id: string, body: ArticulateRequest) => post(`/v1/chats/${enc(id)}/articulator/articulate`, body, ArticulateResponse);
 /** Waiting for Agent / Waiting for Customer switch: the API stores it and returns whose turn it is now. */
-export const setWaiting = (id: string, waitingOn: "agent" | "customer") => post(`/v1/chats/${enc(id)}/waiting`, { waitingOn }, SetWaitingResponse);
+export const setWaiting = (id: string, waitingOn: "agent" | "customer" | "internal" | "external", note?: string) => post(`/v1/chats/${enc(id)}/waiting`, note ? { waitingOn, note } : { waitingOn }, SetWaitingResponse);
 export const getArticulatorQuality = () => call("/v1/quality/articulator", { schema: ArticulatorQuality });
 export const openCase = (id: string, action: z.infer<typeof CaseAction>) => post(`/v1/chats/${enc(id)}/case`, { action }, OpenCaseResponse);
 
