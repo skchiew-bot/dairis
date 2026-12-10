@@ -223,6 +223,18 @@ export const settings = sqliteTable("settings", {
   value: text("value").notNull(),
 });
 
+/** One connected channel: a WhatsApp number, a mailbox, a web form or live chat. Secrets are never stored here, only a secretRef name (docs/channels.md). `config` is the validated ChannelAccount JSON from packages/contracts. */
+export const channelAccounts = sqliteTable("channel_accounts", {
+  id: text("id").primaryKey(),
+  type: text("type").notNull(),
+  name: text("name").notNull(),
+  provider: text("provider"),
+  config: text("config").notNull(),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
 // ---------- Gold Case Management and Playbooks (docs/gold-cases.md section 3) ----------
 const GOLD_STATUS = ["pending_review", "approved", "returned", "withdrawn"] as const;
 const VERSION_STATUS = ["pending_review", "approved", "returned", "superseded", "withdrawn"] as const;
