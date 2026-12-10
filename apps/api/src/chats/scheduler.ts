@@ -6,6 +6,7 @@ import { messagesOf } from "./views.js";
 import { keepWarmFollowUp, keepWarmOnQueue } from "./keepWarm.js";
 import { readChatTiming } from "./timing.js";
 import { computeWait, reminderTagPattern, waitLevelOf } from "./waiting.js";
+import { assessStruggleChanges } from "../activity/service.js";
 
 /** What the scheduler last announced for each chat, per app (the API process keeps it in memory; a restart only repeats an event). */
 const announced = new WeakMap<AppContext, Map<string, string>>();
@@ -55,6 +56,12 @@ export async function tick(ctx: AppContext, now: Date): Promise<void> {
     } catch (err) {
       console.error(`[scheduler] ${chat.id}: ${(err as Error).message}`);
     }
+  }
+  // Agent Activity (docs/agent-activity.md section 5): Airis re-assesses every open chat and records each struggle level change once.
+  try {
+    await assessStruggleChanges(ctx, now);
+  } catch (err) {
+    console.error(`[scheduler] struggle: ${(err as Error).message}`);
   }
 }
 

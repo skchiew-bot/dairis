@@ -37,3 +37,12 @@ actions:
   chat.reminder_sent: { decision: Reminder Sent, outcome: Airis reminded the customer, tone: info }
   chat.closed: { decision: Chat Closed, outcome: Closed by the agent, tone: info }
   chat.closed_no_response: { decision: Chat Closed, outcome: Closed by Airis after no response, tone: info }
+  # Agent Activity (docs/agent-activity.md section 5): the struggle level changed. Neutral wording: a hypothesis, never a verdict.
+  airis.struggle_changed:
+    decision: Support Check
+    outcome: Airis updated its view of this chat
+    tone: info
+    byResult:
+      none: { decision: Support Check Cleared, outcome: The signals no longer agree, tone: info }
+      watch: { decision: Support Check, outcome: Two or more signals agree. Airis is keeping an eye on this chat, tone: info }
+      help: { decision: Support Suggested, outcome: Several signals agree. Airis suggests offering help, tone: info }

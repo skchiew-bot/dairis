@@ -1,0 +1,148 @@
+# Agent Activity (docs/agent-activity.md sections 3, 5 and 8): focus tracking thresholds, the struggle rules and every line of copy.
+# Edit here, not in code. Labels are Title Case; evidence, nudges, notes, feed lines and captions are sentence case.
+# The tone is supportive: Airis offers a hypothesis for a conversation, never a verdict on a person.
+# Placeholders: {count}, {duration} (m:ss), {mood}, {window}, {person}, {agent}, {customer}, {from}, {to}.
+
+tracking:
+  # Active handling: each input signal and each confirmed API action counts as active for this long.
+  activeWindowSec: 15
+  # A tab that sends nothing for this long ends its focus session (end reason stale).
+  staleAfterSec: 75
+  # Browser times are clamped to at most this old when they reach the API.
+  maxSignalAgeSec: 600
+  # activity.updated is published at most once per this long for one person.
+  updateEverySec: 2
+
+struggle:
+  ruleVersion: 1
+  ruleLabel: Struggle Rules
+  thresholds:
+    # Sessions without a reply since the customer's last message.
+    returnsWithoutReply: 3
+    # Inactive focus while the customer waits.
+    inactiveFocusSec: 120
+    # Compose time since the last reply went out.
+    composeSec: 180
+    # Drafts stopped by Message Check or No Next Step in this chat.
+    blockedDrafts: 2
+    # Inquiries in the chat (inquiry 1 is the chat's own account).
+    inquiries: 2
+    customerMessages: 12
+    # The agent set Waiting for Agent (checking with another team) at least this long ago.
+    internalWaitSec: 300
+    # Chat switches by the agent within switchWindowSec.
+    switches: 8
+    switchWindowSec: 600
+  # Moods from the 9-mood scale that count as negative. "Disappointed" is the scale's word for upset.
+  negativeMoods: [Angry, Frustrated, Disappointed]
+  # One entry per signal. kind: time, quality, workload (behaviour) or conversation.
+  # Juggling counts "every slot busy" only when every chat in the agent's slots is waiting on the agent.
+  signals:
+    returns_without_reply:
+      kind: time
+      label: Returns Without Replying
+      evidence: "Opened {count} times since the customer's last message, no reply sent yet."
+    long_inactive_focus:
+      kind: time
+      label: Long Inactive Focus
+      evidence: "On screen for {duration} with no activity while the customer waits."
+    long_compose:
+      kind: time
+      label: Long Compose
+      evidence: "Writing a reply for {duration} with nothing sent yet."
+    blocked_drafts:
+      kind: quality
+      label: Repeated Blocked Drafts
+      evidence: "{count} drafts in this chat were held back by Message Check or No Next Step."
+    critical_wait:
+      kind: conversation
+      label: Critical Customer Wait
+      evidence: "The customer has waited {duration} for a reply."
+    negative_mood:
+      kind: conversation
+      label: Negative Mood
+      evidence: "The customer seems {mood}."
+    complex_case:
+      kind: conversation
+      label: Complex Case
+      evidenceParts:
+        inquiries: "This chat has {count} inquiries."
+        reopened: "The case was reopened."
+        long: "The customer has sent {count} messages."
+    internal_dependency:
+      kind: conversation
+      label: Internal Dependency
+      evidence: "Waiting on another team for {duration}."
+    juggling:
+      kind: workload
+      label: Juggling Chats
+      evidenceParts:
+        switches: "{count} chat switches in the last {window}."
+        slotsFull: "Every slot is busy and every customer is waiting on a reply."
+  causes:
+    complexity: Complex Case
+    process_friction: Process Friction
+    workload: Workload
+    competency_gap: Possible Skills Gap
+  agentNudge:
+    watch: "Airis can help: open the Agent Brief for similar cases, or ask your Team Lead."
+    help: "Airis can help: open the Agent Brief for similar cases, or ask your Team Lead to join you."
+  leadNote:
+    watch: "A few signals agree on this chat. {agent} may welcome a quick check-in."
+    help: "{agent} may need support with {customer}. Look in, or offer to help."
+  caveat: "A hypothesis to start a conversation, not a verdict. Focus time alone never says how well someone works."
+
+monitoring:
+  # Always on the Agent Monitoring screen (docs/agent-activity.md section 8).
+  caveat: "Focus is what was on screen. Active handling is what was done. Airis flags a chat only when two or more signals agree, and never on focus time alone."
+  # Recent Activity, from the derived focus sessions and the struggle changes.
+  feed:
+    opened: "{person} opened the chat with {customer}."
+    lookedIn: "{person} looked in on the chat with {customer}."
+    switched: "{person} switched from {from} to {to}."
+    appHidden: "{person}'s app was hidden for {duration}."
+    windowBlur: "{person} was away from the Workbench window for {duration}."
+    returned: "{person} came back to the chat with {customer}."
+    replied: "{person} replied to {customer}."
+    stale: "{person}'s Workbench went quiet on the chat with {customer}."
+    struggle:
+      none: "Airis no longer flags {person}'s chat with {customer}."
+      watch: "Airis is keeping an eye on {person}'s chat with {customer}."
+      help: "Airis suggests offering {person} help with {customer}."
+  # GET /v1/monitoring/report.csv: one row per interaction, in this column order.
+  report:
+    fileName: agent-activity-report
+    columns:
+      chatId: Chat
+      customerName: Customer
+      channel: Channel
+      agentName: Agent
+      status: Status
+      pendingParty: Pending Party
+      createdAt: Created At
+      endedAt: Ended At
+      closeReason: Close Reason
+      effortSec: Effort to Resolution (Sec)
+      focusSec: Focus Time (Sec)
+      activeSec: Active Handling (Sec)
+      inactiveFocusSec: Inactive Focus (Sec)
+      composeSec: Compose Time (Sec)
+      customerWaitSec: Customer Waiting (Sec)
+      internalWaitSec: Internal Dependency (Sec)
+      waitingOnCustomerSec: Waiting on Customer (Sec)
+      queueSec: Queue Time (Sec)
+      escalationSec: Escalation Effort (Sec)
+      multiAgentSec: Multi-Agent Effort (Sec)
+      elapsedSec: Total Elapsed (Sec)
+      sessions: Sessions
+      sessionsWithoutResponse: Sessions Without Response
+      responses: Responses
+      struggleLevel: Struggle Level
+      likelyCause: Likely Cause
+      signals: Signals
+    # How values read in the report.
+    labels:
+      channel: { whatsapp: WhatsApp, live_chat: Live Chat, email: Email }
+      status: { queued: Queued, open: Open, ended: Ended }
+      pendingParty: { agent: Agent, customer: Customer, internal: Internal Dependency }
+      level: { none: None, watch: Watch, help: Help }

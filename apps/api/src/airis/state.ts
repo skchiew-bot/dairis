@@ -86,6 +86,8 @@ export interface ChatState {
   keptWarm?: { firstAt: string; followUps: number };
   /** Live chasing (live/chase.ts): the unanswered customer message the chases count from ("queue" while waiting for a slot), and how many went out. */
   liveChase?: { anchor: string; sent: number };
+  /** Agent Activity (docs/agent-activity.md section 5): the struggle level Airis last recorded, when it began and the likely cause. Absent reads as none. */
+  struggle?: { level: "none" | "watch" | "help"; since: string; cause: string | null };
 }
 
 export const emptyState = (): ChatState => ({ replies: 0, verifyRequested: false, verifyPassed: 0, warnings: 0, policyPending: false, supervisorAlerted: false, suggestion: null, handover: null, caseCheck: null, lastBlock: null, openedCase: null, playbook: {}, reminders: null, quiet: false, hold: null, holdMeta: null, pendingGreeting: null, analysis: null, checkCache: {}, lastSend: null, activeInquiry: 1, verifyOrder: [], articulator: emptyArticulator(), waitSet: null, close: null });
