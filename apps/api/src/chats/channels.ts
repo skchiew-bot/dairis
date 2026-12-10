@@ -20,12 +20,14 @@ export interface ChannelRules {
   messagingCost: boolean;
   /** "Are you still there?" reminders and the No Response auto-close (docs/inbox-reminders-moods.md section 3). */
   remindersAndAutoClose: boolean;
+  /** Messages carry a subject line (an email thread). The Demo Control Center's customer view shows the scenario's subject. */
+  subjectLine: boolean;
 }
 
 const RULES: Record<InteractionChannel, ChannelRules> = {
-  whatsapp: { takesSlot: true, pulseCheck: true, sendPause: true, holdAndMerge: true, burst: true, messagingCost: true, remindersAndAutoClose: true },
-  live_chat: { takesSlot: true, pulseCheck: true, sendPause: true, holdAndMerge: true, burst: true, messagingCost: false, remindersAndAutoClose: true },
-  email: { takesSlot: false, pulseCheck: false, sendPause: false, holdAndMerge: false, burst: false, messagingCost: false, remindersAndAutoClose: false },
+  whatsapp: { takesSlot: true, pulseCheck: true, sendPause: true, holdAndMerge: true, burst: true, messagingCost: true, remindersAndAutoClose: true, subjectLine: false },
+  live_chat: { takesSlot: true, pulseCheck: true, sendPause: true, holdAndMerge: true, burst: true, messagingCost: false, remindersAndAutoClose: true, subjectLine: false },
+  email: { takesSlot: false, pulseCheck: false, sendPause: false, holdAndMerge: false, burst: false, messagingCost: false, remindersAndAutoClose: false, subjectLine: true },
 };
 
 export const channelRules = (channel: InteractionChannel): ChannelRules => RULES[channel];

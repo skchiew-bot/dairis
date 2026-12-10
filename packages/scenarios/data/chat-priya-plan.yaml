@@ -5,6 +5,13 @@ world: telco
 id: priya-plan
 chatId: C-1004
 channel: live_chat
+# Demo Control Center, Scenario A (demo-sets.yaml): the subject and first email when the set sends her by email. Same single line as step 0.
+email:
+  subject: Postpaid 69 or Postpaid 89?
+greetingByChannel:
+  email:
+    - from: customer
+      text: "Hi, I am thinking of upgrading my plan. What is the difference between Postpaid 69 and Postpaid 89? Thank you, Priya"
 customer:
   fullName: Priya Nair
   maskedName: P•••• N.

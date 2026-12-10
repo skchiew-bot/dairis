@@ -5,6 +5,7 @@ import { AppHeader } from "../ui";
 import { useSession } from "../api/session";
 import { SettingsMenu } from "./SettingsMenu";
 import { PersonMenu } from "./PersonMenu";
+import { canControlDemo } from "../screens/demo/demoView";
 
 const icon = (d: ReactNode) => (
   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
@@ -16,6 +17,8 @@ const NAV: { to: string; label: string; icon: ReactNode }[] = [
   { to: "/gold-cases", label: "Gold Cases", icon: icon(<><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" /></>) },
   { to: "/monitoring", label: "Agent Monitoring", icon: icon(<><path d="M3 12h4l3-7 4 14 3-7h4" /></>) },
 ];
+/** Demo Control Center: Simulator sessions of people with demo.control only. */
+const DEMO_NAV = { to: "/demo", label: "Demo Control Center", icon: icon(<><circle cx="12" cy="12" r="9" /><path d="M10 8.5v7l5.5-3.5z" /></>) };
 /** Live shows these screens; Quality and ROI, and Gold Cases are simulation screens for now. */
 const LIVE_SCREENS = new Set(["/workbench", "/survey", "/monitoring"]);
 
@@ -40,7 +43,7 @@ export function ScreenHeader({ children }: { children?: ReactNode }) {
   const path = usePath();
   const session = useSession();
   const live = session?.world === "ewallet";
-  const nav = live ? NAV.filter((n) => LIVE_SCREENS.has(n.to)) : NAV;
+  const nav = live ? NAV.filter((n) => LIVE_SCREENS.has(n.to)) : canControlDemo(session) ? [...NAV, DEMO_NAV] : NAV;
   return (
     <AppHeader nav={
       <nav aria-label="Screens" className="nav-pills">

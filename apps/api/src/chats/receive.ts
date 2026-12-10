@@ -7,6 +7,7 @@ import { worldOfCustomerId } from "../live/world.js";
 import { tryAssign } from "./assign.js";
 import { keepWarmOnQueue } from "./keepWarm.js";
 import { openChatOf, scenarioForCustomer } from "./views.js";
+import { runChatIdOf } from "../demo/run.js";
 
 type CustomerRow = typeof schema.customers.$inferSelect;
 
@@ -46,7 +47,8 @@ export async function receiveCustomerMessage(ctx: AppContext, m: InboundMessage)
   let created = false;
   if (!chat) {
     const sc = scenarioForCustomer(ctx, customer.id);
-    let id = sc?.chatId ?? "";
+    // The scripted id (C-1002) until a Demo Control Center set has run; then this run's fresh id (C-1102), see demo/run.ts.
+    let id = sc ? runChatIdOf(ctx.db, sc) : "";
     const taken = (x: string) => !!ctx.db.select().from(schema.chats).where(eq(schema.chats.id, x)).get();
     if (!id || taken(id)) {
       let n = ctx.db.select({ n: sql<number>`count(*)` }).from(schema.chats).get()!.n + 1001;

@@ -4,7 +4,8 @@ import {
   SignOutResponse,
   GoldCaseRevision, Withdraw, ConfirmPlaybookResponse, PlaybookRun, AssistGoldCase, KnowledgeArticle, PlaybookSubmission, StpFlag, ConfirmPlaybookItem, PlaybookDraftRequest,
   AgentStatusResponse, AgentView, AirisPanel, ChatActionResponse, ChatDetail, ChatList, CloseChatResponse, DisplaySettings, CheckDraftResponse, OpenCaseResponse, DisplaySettingsUpdate, CaseAction, Health, Journey, Meta,
-  ChatTimingSettings, SimulatorQuietResponse, AccountSearchResponse, SimulatorAnotherAccountResponse, RevealResponse, SendMessageResponse, Session, WebhookResponse,
+  ChatTimingSettings, SimulatorQuietResponse, AccountSearchResponse, SimulatorAnotherAccountResponse, SimulatorEmailResponse,
+  DemoScenarioSets, DemoRunState, DemoCustomerMessageResponse, DemoEvents, DemoChatView, ApiHealthReport, Trace, type DemoSetId, RevealResponse, SendMessageResponse, Session, WebhookResponse,
   ApproveRecommendationResponse, CoverageMetrics, EvaluationDetail, EvaluationList, ImprovementsMetrics, MailboxReadResponse, ReviewQueue, ReviewResponse,
   ActivitySettings, MonitoringOverview, InteractionEffortDetail, PostActivitySignalsResponse, type PostActivitySignals,
   ArticulateResponse, ArticulatorKeepResponse, ArticulatorQuality, SetWaitingResponse, ChatAuditTrail, NextStepDetails,
@@ -96,6 +97,8 @@ export const searchAccounts = (id: string, body: z.infer<typeof AccountSearch>) 
 export const addInquiry = (id: string, body: z.infer<typeof AddInquiry>) => post(`/v1/chats/${enc(id)}/inquiries`, body, ChatDetail);
 export const selectInquiry = (id: string, number: number) => post(`/v1/chats/${enc(id)}/inquiries/active`, { number }, AirisPanel);
 export const askAboutAnotherAccount = (id: string) => post(`/v1/simulator/chats/${enc(id)}/another-account`, {}, SimulatorAnotherAccountResponse);
+/** Customer Sends an Email (Demo): the simulator sends the demo email customer's first email to the Email route. 409 once it has arrived. */
+export const requestDemoEmail = () => post("/v1/simulator/email", {}, SimulatorEmailResponse);
 export const postIntervention = (id: string, body: z.infer<typeof Intervention>) => post(`/v1/chats/${enc(id)}/interventions`, body, ChatActionResponse);
 export const closeChat = (id: string, reason: z.infer<typeof CloseChat>["reason"]) => post(`/v1/chats/${enc(id)}/close`, { reason }, CloseChatResponse);
 export const getSettings = () => call("/v1/settings", { schema: DisplaySettings });
@@ -222,6 +225,23 @@ export const getActivitySettings = () => call("/v1/settings/activity", { schema:
 export const putActivitySettings = (s: Partial<z.infer<typeof ActivitySettings>>) => call("/v1/settings/activity", { method: "PUT", body: s, schema: ActivitySettings });
 export const getMonitoringOverview = () => call("/v1/monitoring/overview", { schema: MonitoringOverview });
 export const getMonitoringChat = (id: string) => call(`/v1/monitoring/chats/${enc(id)}`, { schema: InteractionEffortDetail });
+/** Background refresh (every few seconds on the Demo Control Center): kept off the API bar. */
+export const getMonitoringChatQuiet = (id: string) => call(`/v1/monitoring/chats/${enc(id)}`, { schema: InteractionEffortDetail, quiet: true });
+
+// ---------- Demo Control Center (docs/behavioral-intelligence.md section 8). Simulator only, needs demo.control. ----------
+export const getDemoScenarioSets = () => call("/v1/demo/scenario-sets", { schema: DemoScenarioSets });
+export const getDemoRun = () => call("/v1/demo/run", { schema: DemoRunState, quiet: true });
+/** Start Set and Reset: the API resets the Simulator world and the simulator plays the set. */
+export const startDemoRun = (setId: DemoSetId) => post("/v1/demo/run", { setId }, DemoRunState);
+export const sendDemoCustomerMessage = (chatId: string, text: string) => post("/v1/demo/customer-message", { chatId, text }, DemoCustomerMessageResponse);
+export const getDemoEvents = (after?: string, limit = 150) => call(`/v1/demo/events?limit=${limit}${after ? `&after=${enc(after)}` : ""}`, { schema: DemoEvents, quiet: true });
+export const getDemoChat = (id: string) => call(`/v1/demo/chats/${enc(id)}`, { schema: DemoChatView, quiet: true });
+export const listChatsQuiet = () => call("/v1/chats", { schema: ChatList, quiet: true });
+export const getAirisPanelQuiet = (id: string) => call(`/v1/chats/${enc(id)}/airis`, { schema: AirisPanel, quiet: true });
+/** GET /v1/observability/api: per-route counts, errors and latency. Answers 404 until the governance routes are in. */
+export const getApiHealth = () => call("/v1/observability/api", { schema: ApiHealthReport, quiet: true });
+/** GET /v1/observability/trace/{id}: everything one request caused. Answers 404 until the governance routes are in. */
+export const getTrace = (correlationId: string) => call(`/v1/observability/trace/${enc(correlationId)}`, { schema: Trace });
 
 /** Download Report (CSV): GET /v1/monitoring/report.csv with the session token. The API builds and audits the file; nothing is built here. */
 export async function downloadMonitoringReport(): Promise<{ ok: boolean; error?: string }> {

@@ -19,4 +19,5 @@ export function openDb(path = databasePath(), bytes?: Buffer) {
   return { sqlite, db: drizzle(sqlite, { schema }) };
 }
 export { seed, DEMO_TODAY, HISTORICAL_REVIEW_PREFIX, SIMULATED_USAGE_PREFIX } from "./seed";
+export { simulatorStartRows, type StartRows } from "./startRows";
 export { generateWaHistory, chargedCounts, WA_SEED_SERVICE_PREFIX, WA_SEED_INTERVENTION_PREFIX, WA_USAGE_PREFIX } from "./waHistory";

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AirisPanel, ArticulatedSend, Event, Journey } from "@dairis/contracts";
-import { addInquiry, keepArticulator, askAboutAnotherAccount, chatAction, getAgent, selectInquiry, getReplyConsolidation, holdCancel, holdSend, closeChat, getAirisPanel, getChat, getJourney, listChats, setCustomerQuiet, openCase, revealField, sendMessage, setAgentStatus, setWaiting } from "../../api/client";
-import type { ChatDetailT, ChatSummaryT, CloseReason, FieldName } from "../../api/types";
+import { addInquiry, keepArticulator, askAboutAnotherAccount, requestDemoEmail, chatAction, getAgent, selectInquiry, getReplyConsolidation, holdCancel, holdSend, closeChat, getAirisPanel, getChat, getJourney, listChats, setCustomerQuiet, openCase, revealField, sendMessage, setAgentStatus, setWaiting } from "../../api/client";
+import type { ChatDetailT, ChatSummaryT, CloseReason, FieldName, SendMessageResponseT } from "../../api/types";
 import { postAssistFeedback } from "../../api/client";
 import { sendOutcome, showsOwnCard, type SendExtras, type SendOutcome } from "./sendFlow";
 import { waitingBody } from "./pendingView";
@@ -136,7 +136,9 @@ export function useWorkbench(agentId: string) {
     if (e.type === "agent.status_changed" || e.type === "chat.assigned" || e.type === "chat.closed") void loadAgent();
     const chatId = "chatId" in e ? e.chatId : null;
     // chat.waiting_changed and chat.reminder_sent are chat.* events, so they refetch the inbox here.
-    const inboxEvent = e.type.startsWith("chat.") || e.type === "agent.status_changed" || e.type === "message.received" || e.type.startsWith("airis.");
+    // Demo Control Center: a new run reset the Simulator world, so the open chat is gone and the inbox starts empty.
+    if (e.type === "demo.run_started") { setSelectedId(null); void loadAgent(); }
+    const inboxEvent = e.type.startsWith("chat.") || e.type === "agent.status_changed" || e.type === "message.received" || e.type.startsWith("airis.") || e.type === "demo.run_started";
     if (inboxEvent) {
       clearTimeout(timer.current);
       timer.current = setTimeout(() => void loadChats(), 120);
@@ -347,6 +349,14 @@ export function useWorkbench(agentId: string) {
   };
   const openFinder = (prefill?: { query: string; messageId: string | null }) => setFinder((f) => ({ open: true, key: f.key + 1, query: prefill?.query ?? "", messageId: prefill?.messageId ?? null }));
   const closeFinder = () => setFinder(FINDER_CLOSED);
+  /** Demo control (Simulator mode): Customer Sends an Email (Demo). The email arrives through the Email route and is assigned without a slot. */
+  const sendDemoEmail = async () => {
+    setBusy(true);
+    const r = await requestDemoEmail();
+    setBusy(false);
+    note(r);
+    void loadChats();
+  };
   /** Demo control (Simulator mode): the simulated customer asks about another account. */
   const askAnother = async () => {
     const id = selected.current;
@@ -359,5 +369,5 @@ export function useWorkbench(agentId: string) {
     void loadChats();
   };
 
-  return { finder, openFinder, closeFinder, chooseInquiry, addFoundInquiry, askAnother, chats, chatsError, chatsNotice, caseState, view, setView, tick, recommendationUpdated: selectedId ? !!fresh[selectedId] : false, setPanelData: (p: AirisPanel) => setPanel({ state: "ready", data: p }), openCaseAction, retryInbox, retryConversation, retryAiris, selectedId, select: setSelectedId, detail, panel, journey, agent, revealed, revealNote, actionNote, busy, onEvent, refreshAll, toggleStatus, send, assistFeedback, keepMine, setWaitingOn, waitingNote, sendHeldNow, editHeld, debounceSeconds, act, close, setQuiet, reveal };
+  return { finder, openFinder, closeFinder, chooseInquiry, addFoundInquiry, askAnother, sendDemoEmail, chats, chatsError, chatsNotice, caseState, view, setView, tick, recommendationUpdated: selectedId ? !!fresh[selectedId] : false, setPanelData: (p: AirisPanel) => setPanel({ state: "ready", data: p }), openCaseAction, retryInbox, retryConversation, retryAiris, selectedId, select: setSelectedId, detail, panel, journey, agent, revealed, revealNote, actionNote, busy, onEvent, refreshAll, toggleStatus, send, assistFeedback, keepMine, setWaitingOn, waitingNote, sendHeldNow, editHeld, debounceSeconds, act, close, setQuiet, reveal };
 }

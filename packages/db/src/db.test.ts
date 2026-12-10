@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getTableColumns, getTableName } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { DDL, openDb, schema } from "./index";
+import { DDL, openDb, schema, simulatorStartRows } from "./index";
 import { seed } from "./seed";
 import { loadScenarios } from "@dairis/scenarios";
 import { chargedCounts, generateWaHistory } from "./waHistory";
@@ -164,5 +164,32 @@ describe("WhatsApp reply consolidation history", () => {
     sqlite.prepare("INSERT INTO settings (key, value) VALUES ('replyConsolidation.retentionDays', '30')").run();
     sqlite.prepare("INSERT INTO audit_events (id, actor, action, at) VALUES ('mid', 'x', 'test', '2026-01-01T00:00:00Z')").run();
     expect(sqlite.prepare("DELETE FROM audit_events WHERE id = 'mid'").run().changes).toBe(1);
+  });
+});
+
+describe("simulator start rows", () => {
+  it("are the reference rows of a full seed, in the same order, and are built once", () => {
+    const { sqlite, db } = openDb(join(mkdtempSync(join(tmpdir(), "dairis-")), "start.db"));
+    sqlite.exec(DDL);
+    sqlite.transaction(() => seed(db))();
+    const rows = simulatorStartRows();
+    expect(rows.tickets).toEqual(db.select().from(schema.tickets).all());
+    expect(rows.contacts).toEqual(db.select().from(schema.contacts).all());
+    expect(rows.surveys).toEqual(db.select().from(schema.surveys).all());
+    expect(rows.evaluations).toEqual(db.select().from(schema.evaluations).all());
+    expect(rows.reviews).toEqual(db.select().from(schema.reviews).all());
+    expect(rows.reviewFollowups).toEqual(db.select().from(schema.reviewFollowups).all());
+    expect([rows.contacts.length, rows.surveys.length, rows.evaluations.length]).toEqual([8, 4, 6]);
+    expect(simulatorStartRows()).toBe(rows);
+    sqlite.close();
+  });
+
+  it("can seed without the WhatsApp cost history", () => {
+    const { sqlite, db } = openDb(join(mkdtempSync(join(tmpdir(), "dairis-")), "nowa.db"));
+    sqlite.exec(DDL);
+    sqlite.transaction(() => seed(db, { waHistory: false }))();
+    expect((sqlite.prepare("SELECT COUNT(*) AS n FROM wa_service_messages").get() as { n: number }).n).toBe(0);
+    expect((sqlite.prepare("SELECT COUNT(*) AS n FROM agents").get() as { n: number }).n).toBe(3);
+    sqlite.close();
   });
 });

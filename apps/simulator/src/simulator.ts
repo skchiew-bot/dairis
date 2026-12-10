@@ -1,5 +1,5 @@
 import { caseIdFromSubject, customerEmail, MailpitClient, sendMail } from "@dairis/mail";
-import { loadScenarios, type ChatScenario } from "@dairis/scenarios";
+import { loadScenarios, playedScenario, type ChatScenario, type ScenarioChannel } from "@dairis/scenarios";
 import { randomUUID } from "node:crypto";
 
 /**
@@ -138,13 +138,44 @@ export function correlatedFetch(api: string, base: typeof fetch = globalThis.fet
   };
 }
 
+/** GET /v1/demo/run (DemoRunState in packages/contracts): the Demo Control Center's running set, as the simulator reads it. */
+export interface DemoRunInfo {
+  setId: string | null;
+  run: number;
+  chats: Array<{ scenarioId: string; chatId: string; channel: ScenarioChannel; inSet: boolean; order: number | null; pulseCheck: boolean }>;
+}
+
+/**
+ * The scenarios as a demo run plays them: each under this run's chat id and on its channel (the set's channel for the set's customers),
+ * and the set's customers in arrival order. With no set started (setId null), the scenarios exactly as written and the scripted ones in order.
+ */
+export function playlistOf(scenarios: ChatScenario[], run: DemoRunInfo | null): { played: ChatScenario[]; arrivals: ChatScenario[] } {
+  if (!run?.setId) return { played: scenarios, arrivals: scenarios.filter((s) => s.arrival === "scripted") };
+  const played = run.chats.flatMap((c) => {
+    const sc = scenarios.find((s) => s.id === c.scenarioId);
+    return sc ? [{ entry: c, sc: playedScenario(sc, c.channel, c.chatId, { pulseCheck: c.pulseCheck }) }] : [];
+  });
+  const arrivals = played.filter((p) => p.entry.inSet).sort((a, b) => (a.entry.order ?? 0) - (b.entry.order ?? 0)).map((p) => p.sc);
+  return { played: played.map((p) => p.sc), arrivals };
+}
+
 export function createSimulator(opts: SimulatorOptions) {
   // Every API call below goes through this fetch, so each post carries its own correlation id.
   const fetch = correlatedFetch(opts.apiUrl.replace(/\/$/, ""));
   const t: SimTimings = { ...DEFAULT_TIMINGS, ...opts.timings };
   const scenarios = loadScenarios().chats;
   const log = opts.log ?? (() => undefined);
-  const paceOf = (chatId: string): ReplyPace => scenarios.find((s) => s.chatId === chatId)?.customer.replyPace ?? "normal";
+  /**
+   * Demo Control Center (docs/behavioral-intelligence.md section 7): the running set from GET /v1/demo/run. Read on every connect and on
+   * demo.run_started. Until a set has run, `played` is the scenarios as written, so the scripted run is exactly as before.
+   */
+  let demoRun: DemoRunInfo | null = null;
+  let played: ChatScenario[] = scenarios;
+  let playlist: ChatScenario[] = scenarios.filter((s) => s.arrival === "scripted");
+  /** Changes with each run, so an arrival loop of an earlier run stops. */
+  let generation = 0;
+  const byChat = (chatId: string) => played.find((s) => s.chatId === chatId);
+  const paceOf = (chatId: string): ReplyPace => byChat(chatId)?.customer.replyPace ?? "normal";
   /** The last agent or Airis message text per chat: what the customer reads before answering. */
   const lastAgentText = new Map<string, string>();
   const scheduling = new Set<string>();
@@ -219,22 +250,24 @@ export function createSimulator(opts: SimulatorOptions) {
     return lines.every((_, i) => sent.has(`sim-${sc.chatId}-0-${i}`));
   }
 
-  /** The scripted customers, in order. An on-demand scenario (the demo email) never arrives here: only when the presenter asks. */
-  const scripted = scenarios.filter((s) => s.arrival === "scripted");
-
-  async function runArrivals() {
-    for (const sc of scripted) {
-      if (stopped || !available) return;
+  /**
+   * The customers who arrive, in order: the scripted ones, or the running set's customers on the set's channels. An on-demand scenario
+   * (the demo email) arrives here only when a set includes it; otherwise only when the presenter asks.
+   */
+  async function runArrivals(gen: number) {
+    const order = playlist;
+    for (const sc of order) {
+      if (stopped || !available || gen !== generation) return;
       if (arrived.has(sc.chatId)) continue;
       arrived.add(sc.chatId);
       if (!(await arrive(sc))) arrived.delete(sc.chatId); // the API refused it: try again next time
-      if (scripted.some((x) => !arrived.has(x.chatId))) await sleep(t.arrivalMs);
+      if (order.some((x) => !arrived.has(x.chatId))) await sleep(t.arrivalMs);
     }
   }
 
   /** Customer Sends an Email (Demo): the API published simulator.email_requested, so that scenario's customer writes now. */
   async function arriveOnDemand(scenarioId: string) {
-    const sc = scenarios.find((s) => s.id === scenarioId && s.arrival === "on_demand");
+    const sc = played.find((s) => s.id === scenarioId && s.arrival === "on_demand");
     if (!sc || stopped) return;
     arrived.add(sc.chatId);
     const ok = await arrive(sc);
@@ -244,7 +277,49 @@ export function createSimulator(opts: SimulatorOptions) {
 
   function startArrivals() {
     if (arrivals) return;
-    arrivals = runArrivals().catch((e) => log(`arrivals stopped: ${(e as Error).message}`)).finally(() => (arrivals = null));
+    const run: Promise<void> = runArrivals(generation)
+      .catch((e) => log(`arrivals stopped: ${(e as Error).message}`))
+      .finally(() => {
+        if (arrivals === run) arrivals = null;
+      });
+    arrivals = run;
+  }
+
+  /** Forgets every chat of the earlier run: what was sent, who arrived, pending replies and held replies. */
+  function dropChatState() {
+    generation++;
+    arrivals = null;
+    sent.clear();
+    arrived.clear();
+    surveysAnswered.clear();
+    lastAgentText.clear();
+    scheduling.clear();
+    skipped.clear();
+    for (const timer of replyTimers.values()) clearTimeout(timer);
+    replyTimers.clear();
+  }
+
+  /**
+   * Reads the running set (GET /v1/demo/run, which needs the simulator's own session). A new run drops the earlier run's chat state and
+   * plays the set; the reset has set the agent Offline, so arrivals start when the presenter goes Available. An API without the route, or
+   * a refusal, leaves the scripted run as it is.
+   */
+  async function readRun(fresh: boolean) {
+    let next: DemoRunInfo;
+    try {
+      const res = await fetch(`${api}/v1/demo/run`, { headers: authed() });
+      if (!res.ok) return;
+      next = (await res.json()) as DemoRunInfo;
+    } catch {
+      return;
+    }
+    const changed = fresh || next.run !== (demoRun?.run ?? 0) || next.setId !== (demoRun?.setId ?? null);
+    demoRun = next;
+    ({ played, arrivals: playlist } = playlistOf(scenarios, next));
+    if (!changed) return;
+    if (fresh) available = false;
+    if (fresh || next.setId) dropChatState();
+    log(next.setId ? `demo set ${next.setId} · run ${next.run} · ${playlist.map((s) => `${s.customer.fullName} by ${s.channel}`).join(", ")}` : "scripted run");
   }
 
   /** Free-text mode is the API's setting (FREE_TEXT_MODE); the simulator only asks. It never holds a model key. */
@@ -260,7 +335,7 @@ export function createSimulator(opts: SimulatorOptions) {
   let freeSeq = 0;
   /** Free-text mode: ask the API what the customer says (the model plays the persona there) and post it. Identity answers come back one token at a time. */
   async function freeReply(chatId: string) {
-    const sc = scenarios.find((s) => s.chatId === chatId);
+    const sc = byChat(chatId);
     if (!sc) return;
     for (let i = 0; i < 3 && !stopped; i++) {
       if (await heldQuiet(chatId)) return;
@@ -340,7 +415,7 @@ export function createSimulator(opts: SimulatorOptions) {
 
   /** Answer the chat's current step with the scripted lines not yet sent. The API says which step that is. */
   async function replyTo(chatId: string) {
-    const sc = scenarios.find((s) => s.chatId === chatId);
+    const sc = byChat(chatId);
     if (!sc) return;
     const open = await gate(chatId);
     if (open === "ended") return;
@@ -378,7 +453,7 @@ export function createSimulator(opts: SimulatorOptions) {
   /** The first scripted line not yet sent, when the API says the chat is at a step that has one. Empty when unknown (free text, inquiry, Articulator). */
   async function knownReplyText(chatId: string): Promise<string> {
     try {
-      const sc = scenarios.find((s) => s.chatId === chatId);
+      const sc = byChat(chatId);
       const res = await fetch(`${api}/v1/chats/${chatId}/airis`);
       if (!sc || !res.ok) return "";
       const { step } = (await res.json()) as { step: number };
@@ -477,7 +552,7 @@ export function createSimulator(opts: SimulatorOptions) {
   function scheduleReply(chatId: string) {
     if (stopped || replyTimers.has(chatId) || scheduling.has(chatId)) return;
     // A chat that is not one of the four scripted ones is a Live customer (the API says 409 if it is neither).
-    if (!scenarios.some((s) => s.chatId === chatId)) return scheduleLiveReply(chatId);
+    if (!byChat(chatId)) return scheduleLiveReply(chatId);
     scheduling.add(chatId);
     const agentText = lastAgentText.get(chatId) ?? "";
     void (async () => {
@@ -602,6 +677,8 @@ export function createSimulator(opts: SimulatorOptions) {
         await reconcile();
         startArrivals();
       }
+    } else if (type === "demo.run_started") {
+      await readRun(true);
     } else if (type === "simulator.email_requested" && (e as { scenarioId?: string }).scenarioId) {
       void arriveOnDemand((e as { scenarioId: string }).scenarioId).catch((err) => log(`on-demand message failed: ${(err as Error).message}`));
     } else if (type === "airis.updated" && e.chatId && skipped.has(e.chatId)) {
@@ -620,6 +697,7 @@ export function createSimulator(opts: SimulatorOptions) {
     const signIn = await fetch(`${api}/v1/auth/demo`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "simulator" }) });
     if (!signIn.ok) throw new Error(`sign-in answered ${signIn.status}`);
     ({ token } = (await signIn.json()) as { token: string });
+    await readRun(false);
     abort = new AbortController();
     const res = await fetch(`${api}/v1/events?world=all&token=${encodeURIComponent(token)}`, { signal: abort.signal });
     if (!res.ok || !res.body) throw new Error(`event stream answered ${res.status}`);
@@ -678,6 +756,6 @@ export function createSimulator(opts: SimulatorOptions) {
       for (const timer of surveyTimers) clearTimeout(timer);
       surveyTimers.clear();
     },
-    status: () => ({ connected, available, arrived: [...arrived], sent: [...sent], held: [...skipped] }),
+    status: () => ({ connected, available, arrived: [...arrived], sent: [...sent], held: [...skipped], setId: demoRun?.setId ?? null, run: demoRun?.run ?? 0 }),
   };
 }

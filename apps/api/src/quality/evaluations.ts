@@ -9,6 +9,7 @@ import { displayName, liveChatOfSurvey } from "../caira/index.js";
 import { HttpError, type AppContext } from "../context.js";
 import { worldOfChatId, worldOfSurvey } from "../live/world.js";
 import { fmt, round, serialQueue, titleCase } from "./format.js";
+import { readDemoRun } from "../demo/run.js";
 
 type EvalRow = typeof schema.evaluations.$inferSelect;
 type Route = EvalRow["route"];
@@ -203,8 +204,10 @@ export function mustEvaluation(ctx: AppContext, id: string) {
   return row;
 }
 
-function nextEvaluationId(ctx: AppContext): string {
-  const max = ctx.db.select({ id: schema.evaluations.id }).from(schema.evaluations).where(like(schema.evaluations.id, "EV-89%")).all().reduce((m, r) => Math.max(m, Number(r.id.slice(3))), 89000);
+export function nextEvaluationId(ctx: AppContext): string {
+  // A Demo Control Center reset removes a run's evaluations but keeps their AI and audit rows: never hand out one of those ids again.
+  const floor = readDemoRun(ctx.db)?.evaluationFloor ?? 0;
+  const max = ctx.db.select({ id: schema.evaluations.id }).from(schema.evaluations).where(like(schema.evaluations.id, "EV-89%")).all().reduce((m, r) => Math.max(m, Number(r.id.slice(3))), Math.max(89000, floor));
   return `EV-${max + 1}`;
 }
 

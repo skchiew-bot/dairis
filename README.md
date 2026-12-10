@@ -236,6 +236,21 @@ API side of `docs/behavioral-intelligence.md` 5.3, 5.4, 5.8 and 5.9. Simulated d
 - **Gold Case relevance (5.9).** Each approved version must be reviewed by its approval date plus `reviewAfterDays` (180, `gold-cases.yaml`). Past that date the case is Review Due (`reviewBy`, `reviewDue` in the library) and is never recommended: not in the Agent Brief, the playbook's references, the Gold Case view or proactive help. Relevance (score, reasons, current, reviewBy, version) weighs the classified scenario, the customer's words, the category and the channel (weights in `gold-cases.yaml`); the Agent Brief names the top case as `brief.goldCase`.
 - **Check it.** `apps/api/src/pending-party.test.ts`, `proactive-assist.test.ts`, `gold-relevance.test.ts`, `activity/pacing.test.ts`, `activity/effort.test.ts`, `activity/struggle.test.ts`, `packages/scenarios/src/pendingParty.test.ts`.
 
+## Demo Control Center
+
+**Demo Control Center** (`/demo`, header pill) runs the four demonstration sets for the judges. It is shown only in Simulator mode and only to people with `demo.control` (Chiew and Rina); every route answers 403 to a Live session and to anyone without the permission. Simulated data only. The design, and where it differs from the brief, is in `docs/behavioral-intelligence.md` section 8.
+
+- **Sets.** Scenario A · Email (Mei Ling, Priya and Arjun, all by email), Scenario B · Live Chat (four customers on Live Chat), Scenario C · WhatsApp (Nadia, Mei Ling and Jason on WhatsApp, Priya on Live Chat) and Scenario D · Complex Issue (Mei Ling alone on WhatsApp). The sets, their steps, the event categories and the event wording are in `packages/scenarios/data/demo-sets.yaml`; a scenario's `greetingByChannel` makes an email greeting read like an email.
+- **Start Set and Reset.** `POST /v1/demo/run` resets the Simulator world to the `pnpm db:reset` start state and records the run: it removes every Simulator chat (messages, inquiries, interventions, incidents) and the Simulator focus signals, puts tickets, contacts, surveys, evaluations and reviews back to the seeded rows, and sets every agent Offline. It keeps customers, settings, Gold Cases, Playbooks and every Live row, and never deletes from `audit_events`, `ai_usage`, `wa_service_messages` or `reply_interventions`. Each run gives the chats fresh ids (C-1102, then C-1202), so an earlier run's audit and AI rows never attach to the new chats. Audited `demo.reset` (counts and seconds) and `demo.run_started`. The simulator hears `demo.run_started`, forgets the earlier run and plays the set when the presenter goes Available.
+- **Demo walk.**
+  1. Sign in to Simulator mode as Chiew and open Demo Control Center.
+  2. Pick a set and press **Start Set**. Press **Open Agent Workbench**: it opens in a new window with the same sign-in.
+  3. In the Workbench, go Available. The set's customers arrive one by one on their channels.
+  4. In the Demo Control Center, pick a chat. The Customer View shows what the customer sees; type in the box to write as the customer (`POST /v1/demo/customer-message`, through the chat's own channel route). The state panel shows focus, cooldown, pending party, burst, struggle and the assist offer; the event stream shows every audit row and AI call since the run started, with category filters, correlation ids and latency.
+  5. Press **Reset** to play the same set again from the start.
+- **Also.** The Workbench ⋮ menu has **Customer Sends an Email (Demo)**. API Execution Status reads `GET /v1/observability/api` and a correlation id opens its trace; both show "Not available yet" until those routes are in the API.
+- **Check it.** `apps/api/src/demo-control.test.ts` (routes, reset, event stream, customer messages, simulator playback), `packages/scenarios/src/demoSets.test.ts` and `apps/web/src/screens/demo/demoView.test.ts`.
+
 ## Workbench Design Notes (Option 1, Enterprise Split)
 
 - Surfaces: midnight indigo `#1C1748` for the global header and chat inbox (`#28225E` section rows and hover), violet `#5D3FD3` for the selected chat and nav item, lavender-grey `#F4F3F9` for the conversation, muted lavender `#ECE9F8` for the Airis column. Tokens are in `apps/web/src/brand/tokens.css`.

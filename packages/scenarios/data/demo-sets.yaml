@@ -1,0 +1,218 @@
+# Demo Control Center (docs/behavioral-intelligence.md sections 7 and 8). Fictional customers, simulated data only.
+# Each set starts from /demo (POST /v1/demo/run): the API resets the Simulator world, then the simulator plays the set's customers
+# in this order, each on the channel given here, once the agent goes Available. Titles are Title Case; everything else is sentence case.
+# Showcases and steps name only what the demo really does.
+sets:
+  - id: email
+    title: Scenario A · Email
+    description: Three customers write by email. Email takes no chat slot, so every email is assigned to the agent as soon as it arrives.
+    scenarios:
+      - scenarioId: mei-ling-wifi
+        channel: email
+        story: Her home WiFi still drops every evening after a restart, and her earlier ticket was disputed.
+      - scenarioId: priya-plan
+        channel: email
+        story: Asks for the difference between Postpaid 69 and Postpaid 89.
+      - scenarioId: arjun-itemised-bill
+        channel: email
+        story: Needs an itemised November bill for a company expense claim.
+    showcases:
+      - Several emails assigned to one agent at once, without using chat slots, and with no Pulse Check, send pause or reminders
+      - Focus moves between the emails are recorded and add up in each email's Effort to Resolution
+      - The waiting switch records who each email is waiting on, including an internal team, and the wait shows in Effort to Resolution
+      - Every customer email, agent reply and Airis decision appears in the event stream, with its correlation id where one was recorded
+      - The Agent Brief recommends approved Gold Cases and the knowledge article for each email it can classify
+    steps:
+      - Press Start Set. The Simulator world is reset and the agent is set to Offline.
+      - Press Open Agent Workbench and set yourself Available. The three emails arrive a few seconds apart and are assigned at once.
+      - Open each email in turn and answer with the suggested reply. Watch focus, effort and the event stream here.
+      - In Mei Ling's email, set the waiting switch to Waiting for Internal Team while the line check runs, then answer her.
+      - Pick a chat here and type as the customer to send a follow-up email through the Email route.
+
+  - id: live_chat
+    title: Scenario B · Live Chat
+    description: Three customers chat on the website at the same time and a fourth waits in the queue until a slot is free.
+    scenarios:
+      - scenarioId: nadia-roaming
+        channel: live_chat
+        story: Travels to Tokyo next week and wants to know if her data will work.
+      - scenarioId: mei-ling-wifi
+        channel: live_chat
+        story: Her home WiFi still drops every evening after a restart.
+      - scenarioId: jason-sim-abuse
+        channel: live_chat
+        story: Has waited five days for a replacement SIM and is losing patience.
+      - scenarioId: priya-plan
+        channel: live_chat
+        story: Compares two postpaid plans, and waits in the queue because all three slots are busy.
+    showcases:
+      - Three concurrent Live Chats, each with its own send cooldown after a reply
+      - Focus switching between chats, recorded as focus sessions with and without a reply
+      - The waiting switch shows who each chat is waiting on, and Effort to Resolution splits the customer's wait by party
+      - Customer waiting time, including Priya's time in the queue
+      - Airis struggle signals and the Agent Brief's guidance for the selected chat
+    steps:
+      - Press Start Set. The Simulator world is reset and the agent is set to Offline.
+      - Press Open Agent Workbench and set yourself Available. Nadia, Mei Ling and Jason arrive by Live Chat; Priya queues.
+      - Answer one chat, then switch to another while its cooldown runs. The focus timeline shows each switch.
+      - Close one chat. Priya is assigned to the freed slot and her queue time shows in her Effort to Resolution.
+      - Use the customer view to write as any customer through the Live Chat route.
+
+  - id: whatsapp
+    title: Scenario C · WhatsApp
+    description: Today's scripted run. Nadia, Mei Ling and Jason write on WhatsApp and Priya queues on Live Chat.
+    scenarios:
+      - scenarioId: nadia-roaming
+        channel: whatsapp
+        story: Travels to Tokyo next week and wants to know if her data will work.
+      - scenarioId: mei-ling-wifi
+        channel: whatsapp
+        story: Her home WiFi still drops every evening; this is her fifth contact in six days.
+      - scenarioId: jason-sim-abuse
+        channel: whatsapp
+        story: Has waited five days for a replacement SIM and turns abusive.
+      - scenarioId: priya-plan
+        channel: live_chat
+        story: Compares two postpaid plans and waits in the queue for a free slot.
+    showcases:
+      - Three concurrent WhatsApp chats and a queued Live Chat, as in the scripted run
+      - Customer bursts, when a customer sends several messages before the agent answers
+      - Airis checks every reply before it is sent and explains any block with a rewrite
+      - Reply advice on greeting-only and waiting-note messages, and the WhatsApp Cost tab that counts avoided messages
+      - The abuse policy on Jason's chat, with warnings and a supervisor alert
+    steps:
+      - Press Start Set. The Simulator world is reset and the agent is set to Offline.
+      - Press Open Agent Workbench and set yourself Available. The customers arrive as in the scripted run.
+      - Type three quick messages as one customer here. The Workbench shows the burst note on that chat.
+      - Try a greeting-only reply, then a reply with an unconfirmed promise, to see Airis advise and check before sending.
+      - Follow Jason's chat to the abuse policy, then open Quality and ROI to see the WhatsApp Cost figures.
+
+  - id: complex
+    title: Scenario D · Complex Issue
+    description: Mei Ling alone on WhatsApp, with a repeat fault that a restart did not fix.
+    scenarios:
+      - scenarioId: mei-ling-wifi
+        channel: whatsapp
+        story: Her home WiFi still drops every evening, a restart did not help and her earlier ticket was disputed.
+    showcases:
+      - Airis raises struggle signals from what the agent really does, such as returning to the chat without replying
+      - The Agent Brief classifies the issue as an intermittent connection and recommends approved Gold Cases
+      - Each Gold Case gives step-by-step handling, with the knowledge article on line tests and technician visits
+      - Effort to Resolution and the focus timeline show the handling as it happens
+    steps:
+      - Press Start Set. The Simulator world is reset and the agent is set to Offline.
+      - Press Open Agent Workbench and set yourself Available. Mei Ling arrives on WhatsApp.
+      - Open her chat, leave it and come back a few times without replying. Watch the struggle level here.
+      - Open the recommended Gold Case from the Agent Brief and follow its handling to book the technician.
+      - Close the chat and review her Effort to Resolution here.
+
+# Title Case label for a chat's section in the conversation state panel (GET /v1/demo/chats/{id}).
+sectionLabels:
+  warm: In Queue
+  pulse: Pulse Check
+  active: Active
+  ended: Ended
+
+# The event stream (GET /v1/demo/events). Each audit action or AI call gets a category and a sentence-case summary.
+# An exact match wins over a prefix (a match ending in "."). Placeholders are filled only from whitelisted, non-personal payload fields;
+# a summary never shows a masked field's value or what anyone typed.
+events:
+  categories:
+    channel: Channel
+    behaviour: Behaviour
+    airis: Airis
+    agent: Agent
+    ai: AI Calls
+    governance: Governance
+    system: System
+  rules:
+    # Channel: customer messages and the presenter's customer controls
+    - { match: webhook.message_received, category: channel, summary: "Customer message received by {channel}" }
+    - { match: webhook.unknown_customer, category: channel, summary: "Message from an unknown sender refused by {channel}" }
+    - { match: demo.customer_message, category: channel, summary: "Presenter wrote as the customer by {channel}" }
+    - { match: simulator.email_requested, category: channel, summary: "Presenter asked the demo customer to send an email" }
+    - { match: simulator.customer_quiet, category: channel, summary: "Presenter changed whether the simulated customer replies" }
+    - { match: simulator.another_account, category: channel, summary: "Simulated customer asked about another account" }
+    - { match: simulator., category: channel, summary: "Simulator action recorded" }
+    # Behaviour: focus, pacing, bursts and the pending party (Daisy)
+    - { match: activity.signals_recorded, category: behaviour, summary: "Focus signals recorded from the Workbench" }
+    - { match: chat.waiting_set, category: behaviour, summary: "Waiting switch set to {waitingOn}" }
+    - { match: chat.pending_party_detected, category: behaviour, summary: "Pending party detected: {party}" }
+    - { match: chat.send_pause_exception, category: behaviour, summary: "Essential message sent during the cooldown: {kind}" }
+    - { match: chat.send_pause_override, category: behaviour, summary: "Agent sent during the cooldown with a reason: {reason}" }
+    - { match: chat.burst_guard_warned, category: behaviour, summary: "Agent warned that the customer is still writing" }
+    - { match: chat.burst_guard_overridden, category: behaviour, summary: "Agent sent while the customer was still writing" }
+    - { match: chat.reminder_sent, category: behaviour, summary: "Reminder {number} of {of} sent to a quiet customer" }
+    - { match: chat.closed_no_response, category: behaviour, summary: "Chat closed after the customer stopped replying" }
+    - { match: airis.kept_warm, category: behaviour, summary: "Queued customer kept warm while every slot is busy" }
+    # Airis: decisions and interventions
+    - { match: airis.step_run, category: airis, summary: "Airis ran scripted step {step}" }
+    - { match: airis.struggle_changed, category: airis, summary: "Struggle level changed from {from} to {level}" }
+    - { match: airis.assist_offered, category: airis, summary: "Airis offered help without being asked" }
+    - { match: airis.assist_feedback, category: airis, summary: "Agent answered the help offer: {action}" }
+    - { match: airis.verified, category: airis, summary: "Identity verified, {passed} of {of} checks" }
+    - { match: airis.inquiry_verified, category: airis, summary: "Inquiry {number} verified, {passed} of {of} checks" }
+    - { match: airis.abuse_detected, category: airis, summary: "Abusive language detected" }
+    - { match: airis.abuse_warning, category: airis, summary: "Respectful warning {number} of 2 sent" }
+    - { match: airis.supervisor_alerted, category: airis, summary: "Supervisor alerted" }
+    - { match: airis.suggestion_fallback, category: airis, summary: "Suggested reply taken from the approved script" }
+    - { match: airis., category: airis, summary: "Airis decision recorded" }
+    - { match: chat.response_validated, category: airis, summary: "Reply validated before sending: {verdict}" }
+    - { match: chat.draft_checked, category: airis, summary: "Draft checked: {result}" }
+    - { match: chat.message_blocked, category: airis, summary: "Reply blocked by Airis before sending" }
+    - { match: chat.next_step_flagged, category: airis, summary: "Reply held back: it does not say what happens next" }
+    - { match: chat.next_step_overridden, category: airis, summary: "Agent sent without a next step, with a reason" }
+    - { match: chat.greeting_warned, category: airis, summary: "Greeting-only reply flagged" }
+    - { match: chat.greeting_blocked, category: airis, summary: "Greeting-only reply blocked" }
+    - { match: articulator., category: airis, summary: "Articulator AI recorded a reading check" }
+    - { match: gold_case.viewed, category: airis, summary: "Agent opened a recommended Gold Case" }
+    - { match: playbook.item_confirmed, category: airis, summary: "Playbook step confirmed" }
+    # Agent: what the agent did
+    - { match: chat.message_sent, category: agent, summary: "Agent reply delivered" }
+    - { match: chat.message_held, category: agent, summary: "Agent reply held to be combined" }
+    - { match: chat.hold_sent, category: agent, summary: "Held reply sent" }
+    - { match: chat.hold_cancelled, category: agent, summary: "Held reply cancelled" }
+    - { match: chat.message_debounced, category: agent, summary: "Repeated send ignored" }
+    - { match: chat.closed, category: agent, summary: "Chat closed: {reason}" }
+    - { match: chat.field_revealed, category: agent, summary: "Agent revealed the {field} for 3 seconds" }
+    - { match: chat.reveal_denied, category: agent, summary: "Reveal refused until the customer is verified" }
+    - { match: chat.inquiry_selected, category: agent, summary: "Agent switched to inquiry {number}" }
+    - { match: chat.action.verify_identity, category: agent, summary: "Agent asked Airis to verify the customer" }
+    - { match: chat.action.pulse_check, category: airis, summary: "Pulse Check greeting sent for the agent" }
+    - { match: chat.action.request_authorisation, category: agent, summary: "Agent asked the account holder to approve inquiry {inquiry}" }
+    - { match: chat.action., category: agent, summary: "Agent action recorded" }
+    - { match: chat.inquiry_added, category: agent, summary: "Agent added inquiry {number}" }
+    - { match: chat.account_search, category: agent, summary: "Agent searched for an account" }
+    - { match: case.opened, category: agent, summary: "Case action taken: {action}" }
+    - { match: agent.status_changed, category: agent, summary: "Agent status set to {to}" }
+    - { match: chat.validation_acknowledged, category: agent, summary: "Agent acknowledged the reply warnings" }
+    - { match: chat., category: agent, summary: "Chat action recorded" }
+    # Governance: sign-in, settings, approvals and exports
+    - { match: settings.updated, category: governance, summary: "Setting changed: {target}" }
+    - { match: auth., category: governance, summary: "Sign-in activity recorded" }
+    - { match: monitoring.report_downloaded, category: governance, summary: "Agent Monitoring report downloaded" }
+    - { match: evaluation., category: governance, summary: "Quality evaluation recorded" }
+    - { match: review., category: governance, summary: "Human review recorded" }
+    - { match: gold_case., category: governance, summary: "Gold Case change recorded" }
+    - { match: playbook., category: governance, summary: "Playbook change recorded" }
+    - { match: whatsapp_cost., category: governance, summary: "WhatsApp Cost record accessed" }
+    # System: the demo itself, surveys and anything not listed above
+    - { match: demo.reset, category: system, summary: "Simulator world reset in {resetSec} s" }
+    - { match: demo.run_started, category: system, summary: "Scenario set started: {setId}" }
+    - { match: survey., category: system, summary: "Caira survey activity recorded" }
+    - { match: insight.created, category: system, summary: "Survey insight created" }
+  # One AI call (an ai_usage row). {task} is the label below; {tokensIn}, {tokensOut} and {costRm} come from the row.
+  aiCall: "{task}: {tokensIn} tokens in, {tokensOut} out, RM {costRm}"
+  aiCacheHit: "{task} answered from the cache, no model call"
+  aiTasks:
+    message_check: Message check
+    handover_summary: Handover summary
+    case_check: Case check
+    emotion: Mood reading
+    suggest_reply: Suggested reply
+    abuse_detect: Abuse check
+    context_analysis: Context analysis
+    evaluate: Quality evaluation
+    play_customer: Simulated customer turn
+    articulate: Articulate
+    response_validation: Response validation
