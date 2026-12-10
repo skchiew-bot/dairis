@@ -18,14 +18,14 @@ Channels: E = Email, L = Live Chat, W = WhatsApp. Test files are under `apps/api
 
 | Capability | E | L | W | Status | Evidence | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| Focus time | ✓ | ✓ | ✓ | Complete (API) | `activity/derive.test.ts`, `agent-activity.test.ts` | Observed focus (in view) kept apart from productive activity (recorded by the API). |
-| Focus sessions | ✓ | ✓ | ✓ | Complete (API) | `activity/derive.test.ts` | Start, end and end reason. |
-| Focus switching | ✓ | ✓ | ✓ | Complete (API) | `activity/derive.test.ts` | |
+| Focus time | ✓ | ✓ | ✓ | Complete | `activity/derive.test.ts`, `agent-activity.test.ts`, `21-monitoring.spec.ts` | Observed focus (in view) kept apart from productive activity (recorded by the API). |
+| Focus sessions | ✓ | ✓ | ✓ | Complete | `activity/derive.test.ts`, `21-monitoring.spec.ts` | Start, end and end reason. |
+| Focus switching | ✓ | ✓ | ✓ | Complete | `activity/derive.test.ts`, `21-monitoring.spec.ts` | |
 | Focus without response | ✓ | ✓ | ✓ | Complete (API) | `activity/derive.test.ts` | |
-| Effort to Resolution | ✓ | ✓ | ✓ | Complete (API) | `activity/effort.test.ts` | One span per second; no double counting. |
+| Effort to Resolution | ✓ | ✓ | ✓ | Complete | `activity/effort.test.ts`, `20-demo-control.spec.ts`, `21-monitoring.spec.ts` | One span per second; no double counting. |
 | Struggle detection | ✓ | ✓ | ✓ | Complete (API) | `activity/struggle.test.ts`, `agent-activity.test.ts` | Prolonged focus alone never raises a level. |
 | Proactive help | ✓ | ✓ | ✓ | Complete (API) | `proactive-assist.test.ts` | I Used This and Dismiss audited. |
-| Agent Monitoring dashboard | ✓ | ✓ | ✓ | Complete (API) | `agent-activity.test.ts`, `apps/web/src/screens/monitoring/*.test.ts` | Report download audited. |
+| Agent Monitoring dashboard | ✓ | ✓ | ✓ | Complete | `agent-activity.test.ts`, `apps/web/src/screens/monitoring/*.test.ts`, `21-monitoring.spec.ts` | Team view for a Team Lead, self view for an Agent; report download audited. |
 
 ## 2. Pacing, Pending Party, Bursts
 
@@ -34,17 +34,17 @@ Channels: E = Email, L = Live Chat, W = WhatsApp. Test files are under `apps/api
 | Send cooldown, 30 s per conversation, enforced in the API | n/a | ✓ | ✓ | Complete | `send-pause.test.ts`, `15-send-pause.spec.ts` | Never on Email (no conversation turn-taking). |
 | Remaining time shown, next customer named | n/a | ✓ | ✓ | Complete | `15-send-pause.spec.ts` | |
 | Authorized configuration | | ✓ | ✓ | Complete | `pacing-settings.test.ts`, `governance.test.ts` | Team Lead only; before and after audited. |
-| Controlled exceptions and essential bypass | n/a | ✓ | ✓ | Complete (API) | `pacing-exceptions.test.ts` | |
+| Controlled exceptions and essential bypass | n/a | ✓ | ✓ | Complete | `pacing-exceptions.test.ts`, `22-send-guards.spec.ts` | |
 | Cooldown effectiveness | n/a | ✓ | ✓ | Complete (API) | `activity/pacing.test.ts` | |
-| Pending party: agent, customer, internal, external | ✓ | ✓ | ✓ | Complete | `pending-party.test.ts`, `14-waiting-switch.spec.ts` | Detection from the agent's words, correctable by hand. |
+| Pending party: agent, customer, internal, external | ✓ | ✓ | ✓ | Complete | `pending-party.test.ts`, `14-waiting-switch.spec.ts`, `22-send-guards.spec.ts` | Detection from the agent's words, correctable by hand. |
 | Wait attribution | ✓ | ✓ | ✓ | Complete (API) | `activity/effort.test.ts` | |
-| Burst detection | n/a | ✓ | ✓ | Complete (API) | `channels.test.ts`, `pacing-exceptions.test.ts` | Warns once per burst; never blocks. |
+| Burst detection | n/a | ✓ | ✓ | Complete | `channels.test.ts`, `pacing-exceptions.test.ts`, `22-send-guards.spec.ts` | Warns once per burst; never blocks. |
 
 ## 3. Validation and Optimization
 
 | Capability | E | L | W | Status | Evidence | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| Nine validation criteria | ✓ | ✓ | ✓ | Complete | `airis/validation.test.ts`, `response-validation.test.ts`, `06-workbench-option1.spec.ts`, `16-next-step-audit.spec.ts` | Rule column works offline; criteria a rule cannot decide need a model and show Not Assessed with the Mock provider. |
+| Nine validation criteria | ✓ | ✓ | ✓ | Complete | `airis/validation.test.ts`, `response-validation.test.ts`, `06-workbench-option1.spec.ts`, `16-next-step-audit.spec.ts`, `22-send-guards.spec.ts` | Rule column works offline; criteria a rule cannot decide need a model and show Not Assessed with the Mock provider. |
 | Guidance, warning, hard stop per governance | ✓ | ✓ | ✓ | Complete | `response-validation.test.ts`, `governance.test.ts` | |
 | AI decision log | ✓ | ✓ | ✓ | Complete (API) | `response-validation.test.ts`, `governance.test.ts` | Provider, model, prompt version, rule version. |
 | Optimization advice (recommend mode) | n/a | ✓ | ✓ | Complete (API) | `optimization.test.ts` | Nothing is held by default. |
@@ -67,8 +67,8 @@ Channels: E = Email, L = Live Chat, W = WhatsApp. Test files are under `apps/api
 
 | Capability | Status | Evidence | Notes |
 | --- | --- | --- | --- |
-| Scenario sets A to D | Complete (API) | `demo-control.test.ts`, `packages/scenarios/src/demoSets.test.ts` | |
-| Demo Control Center | Complete (API) | `demo-control.test.ts`, `apps/web/src/screens/demo/demoView.test.ts` | 401, 403 (no `demo.control`, or a Live session) and 400 tested on every route. |
+| Scenario sets A to D | Complete | `demo-control.test.ts`, `packages/scenarios/src/demoSets.test.ts`, `20-demo-control.spec.ts` | Each set run in the browser: every customer arrives once with the right channel; B and C fill 3 of 3 slots and keep the fourth warm. |
+| Demo Control Center | Complete | `demo-control.test.ts`, `apps/web/src/screens/demo/demoView.test.ts`, `20-demo-control.spec.ts` | 401, 403 (no `demo.control`, or a Live session) and 400 tested on every route. |
 | Correlation ids | Complete | `governance.test.ts`, `apps/simulator/src/correlation.test.ts`, `apps/web/src/api/client.test.ts` | |
 | RBAC | Complete | `governance.test.ts`, `security.test.ts`, settings specs as Rina K. | Every settings change is 403 for an Agent and a QA Reviewer, audited `access.denied`. About 55 routes still answer without a session, on Simulator chats only; pinned as an exact list (see `09-test-evidence.md`). |
 | Settings history | Complete (API) | `governance.test.ts`, `apps/web/src/screens/settings/historyView.test.ts` | Settings History card on the Settings screen (last 20 changes, who, before and after). Any signed-in person can read it; only a Team Lead can change settings. |

@@ -73,7 +73,47 @@ client that threw made every send answer 500.
 
 ## 5. Browser Specs
 
-To be filled after the final run.
+Each spec starts the API, the simulator and the web app on its own ports with its own database, blocks every outside request, and
+ends with a check that the browser (and, for specs 20 to 22, the API and simulator) asked only this machine and showed no page
+errors.
+
+| Spec | What a person does in it |
+| --- | --- |
+| `01-workbench` | Pulse Check greeting, four customers in 3 of 3 slots, journey analytics, NRIC refused before verification and shown for 3 s after, a promise blocked with a rewrite, the abuse policy. |
+| `02-caira` | Survey on close, held while a case is open, reply read from the mailbox, evaluation with evidence and model versions, human approval for high risk. |
+| `03-quality` | AI spend and ROI from `ai_usage`, voice evaluation evidence, QA calibration: overriding a review changes the counts. |
+| `04-reset` | `pnpm db:reset` returns the start state in under 10 s. |
+| `05-offline` | No process on the stack tried to leave the machine; the built web app references no outside URL and ships its own fonts. |
+| `06-workbench-option1` | Header, inbox, conversation and composer layout at both screen sizes, blocked promise, keyboard use, Case Check. |
+| `07-gold-cases` | Gold Case library, two-person review, Agent Brief, playbook steps. |
+| `08-inbox-moods` | Nine moods, waiting filters, reminders, auto-close, inbox order. |
+| `09-reply-consolidation` | Settings turned on by the Team Lead, greeting warning, held waiting note, bundled questions, WhatsApp Cost, LLM Call Log, audited CSV exports. |
+| `12-inquiries` | A second inquiry in one chat, reveal denied until its checks pass, Find an Account, another owner's account needing authorisation. |
+| `13-articulator`, `18-articulate` | Articulator reader card, draft check, on-demand rewrite. |
+| `14-waiting-switch` | Waiting for Agent or Customer, set by hand and detected. |
+| `15-send-pause` | Send pause after a reply; remaining time and the next customer named. |
+| `16-next-step-audit` | No Next Step check before close; the chat's Audit Trail. |
+| `17-live`, `18-live-gaps`, `19-live-caira` | Live mode with fictional Sutera Pay customers: worlds kept apart, Case Check, Close Chat, Live surveys. |
+| `20-demo-control` | Sets A to D started from the Demo Control Center, each customer arrives once on the right channel, event stream with correlation ids and traces, Customer View message reaches the Workbench, Reset, a QA Reviewer refused. |
+| `21-monitoring` | An agent's focus, switches and reply recorded, seen by the Team Lead in Agent Monitoring with the interaction drawer and timeline; the agent sees only themself; report download audited. |
+| `22-send-guards` | Hard stop and Use Rewrite, warning and Send Anyway (audited), pending party detected from the reply, cooldown with an audited override, burst note with one warning. |
+
+Screenshots from specs 20 to 22 are in `docs/delivery/evidence/` (1366 × 768):
+
+| File | Shows |
+| --- | --- |
+| `20-demo-control-set-b.png` | Scenario B running: Customer View, state cards, event stream with correlation ids, API status bar. |
+| `20-demo-workbench-set-b.png` | The Workbench for set B: 3 of 3 slots in use, the fourth customer kept warm. |
+| `20-demo-control-refused.png` | A QA Reviewer opening the Demo Control Center: Demo Control Needed. |
+| `21-monitoring-team.png` | Agent Monitoring, Team View, as the Team Lead. |
+| `21-monitoring-interaction.png` | The interaction drawer: effort figures and focus timeline. |
+| `22-guards-hard-stop.png` | Message Blocked with the rewrite offered. |
+| `22-guards-warning.png` | Airis Warns Before Sending, with Send Anyway. |
+| `22-guards-cooldown-override.png` | Send counting down, with Send During Cooldown and its reasons. |
+| `22-guards-burst.png` | The burst note and its single warning. |
+
+Bugs these specs found, fixed before the final run: a Send Anyway reply's card still asked for a decision over an empty box; the
+inbox showed a sub-second burst as "0 s" while the composer said 1 second.
 
 ## 6. Known Limits of the Evidence
 
