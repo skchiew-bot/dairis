@@ -11,8 +11,8 @@ Branch `claude/quirky-brown-a188wd`. All runs use the Mock provider, with outsid
 | Check | Command | Result |
 | --- | --- | --- |
 | Types | `pnpm typecheck` | Clean |
-| Unit, API and integration | `pnpm test` (Vitest) | E2E_PENDING_UNIT |
-| Browser (end to end) | `pnpm e2e` (Playwright, Chromium) | E2E_PENDING_E2E |
+| Unit, API and integration | `pnpm test` (Vitest) | To be filled after the final run |
+| Browser (end to end) | `pnpm e2e` (Playwright, Chromium) | To be filled after the final run |
 
 A failing test was always fixed, never skipped. No test in the suite is skipped or marked as expected to fail.
 
@@ -73,7 +73,7 @@ client that threw made every send answer 500.
 
 ## 5. Browser Specs
 
-E2E_PENDING_SPECS
+To be filled after the final run.
 
 ## 6. Known Limits of the Evidence
 
