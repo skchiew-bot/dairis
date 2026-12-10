@@ -63,6 +63,8 @@ export const chats = sqliteTable("chats", {
   scenarioId: text("scenario_id").notNull(),
   /** telco (the scripted Kirana Mobile demo) or ewallet (Live mode, Sutera Pay). Each session serves one world only. */
   world: text("world", { enum: ["telco", "ewallet"] }).notNull().default("telco"),
+  /** The channel the interaction arrived on (docs/agent-activity.md section 7). Set when the chat is created. */
+  channel: text("channel", { enum: ["whatsapp", "live_chat", "email"] }).notNull().default("whatsapp"),
   section: text("section", { enum: ["pulse", "active", "warm", "ended"] }).notNull(),
   step: integer("step").notNull(),
   verified: integer("verified", { mode: "boolean" }).notNull(),
@@ -206,6 +208,24 @@ export const aiUsage = sqliteTable("ai_usage", {
   tokensCached: integer("tokens_cached").notNull().default(0),
   fullHistoryTokensEst: integer("full_history_tokens_est"),
   cacheHit: integer("cache_hit", { mode: "boolean" }).notNull().default(false),
+});
+
+/**
+ * Raw focus signals from the Workbench and Agent Monitoring (docs/agent-activity.md section 3). Append only.
+ * Focus sessions, effort and struggle are worked out from these rows by the API; nothing derived is stored.
+ * Never holds content: only that input happened, never what was typed.
+ */
+export const focusSignals = sqliteTable("focus_signals", {
+  id: text("id").primaryKey(),
+  personId: text("person_id").notNull(),
+  tabId: text("tab_id").notNull(),
+  surface: text("surface", { enum: ["workbench", "monitoring"] }).notNull(),
+  world: text("world", { enum: ["telco", "ewallet"] }).notNull(),
+  kind: text("kind").notNull(),
+  chatId: text("chat_id"),
+  /** Browser time after clamping. */
+  at: text("at").notNull(),
+  receivedAt: text("received_at").notNull(),
 });
 
 export const auditEvents = sqliteTable("audit_events", {

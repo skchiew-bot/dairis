@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { CustomerBurst, SendPauseNext, StruggleAssessment, StruggleCause, StruggleLevel } from "./activity";
+
+export * from "./activity";
 
 /**
  * The Airis API contract. Every request, response and event is defined here first,
@@ -105,6 +108,10 @@ export const Event = z.discriminatedUnion("type", [
   z.object({ type: z.literal("chat.waiting_changed"), chatId: z.string(), waitingOn: z.enum(["agent", "customer"]).nullable(), waitLevel: z.enum(["ok", "overdue", "critical"]).nullable() }),
   // Reply consolidation: the hold changed (added, merged, delivered, cancelled). The open chat refetches ChatDetail.
   z.object({ type: z.literal("reply.hold_changed"), chatId: z.string(), status: z.enum(["held", "delivered", "cancelled"]) }),
+  // Agent Activity (docs/agent-activity.md). activity.updated carries no chatId or agentId, so every Monitoring screen of the world gets it and refetches.
+  z.object({ type: z.literal("activity.updated"), personId: z.string() }),
+  /** Published when Airis's struggle level for an open chat changes; audited airis.struggle_changed. */
+  z.object({ type: z.literal("airis.struggle_changed"), chatId: z.string(), agentId: z.string().nullable(), level: StruggleLevel, likelyCause: StruggleCause.nullable() }),
 ]);
 export type Event = z.infer<typeof Event>;
 
@@ -169,7 +176,7 @@ export const Session = z.object({
   /** Gold Cases: the signed-in person's role label, team and permissions. Optional so older clients still parse. */
   role: z.string().optional(),
   team: z.string().optional(),
-  permissions: z.array(z.enum(["gold_case.submit", "gold_case.review"])).default([]),
+  permissions: z.array(z.lazy(() => Permission)).default([]),
 });
 
 /** POST /v1/agents/{id}/status */
@@ -277,6 +284,8 @@ export const ChatSummary = z.object({
   waitingSetAt: z.string().nullable().default(null),
   /** Message Sent and the Send Pause (docs/send-pause.md): Send is off until this time. Null when there is no pause. Computed from the messages. */
   sendPausedUntil: z.string().nullable().default(null),
+  /** Customer burst (docs/agent-activity.md section 6): Live Chat and WhatsApp only, until a company message follows. Computed by the API. */
+  burst: CustomerBurst.nullable().default(null),
 });
 /** notice: a line for the inbox, such as the Live budget being reached. Null otherwise. */
 export const ChatList = z.object({ chats: z.array(ChatSummary), notice: z.string().nullable().default(null) });
@@ -301,6 +310,10 @@ export const ChatDetail = ChatSummary.extend({
   articulatorDemoDraft: z.string().nullable().default(null),
   /** No Next Step: the presenter's incomplete reply for the current step (menu item Agent Types an Incomplete Reply (Demo)). Null when the step has none or the setting is off. */
   nextStepDemoDraft: z.string().nullable().default(null),
+  /** While Send is paused: the other chat that has waited longest on the agent (docs/agent-activity.md section 6). */
+  sendPauseNext: SendPauseNext.nullable().default(null),
+  /** Airis struggle assessment for this chat (docs/agent-activity.md section 5). Null while tracking is off or the chat is not open. */
+  struggle: StruggleAssessment.nullable().default(null),
 });
 
 /** POST /v1/chats/{id}/messages. message is null when Airis blocked the draft. */
@@ -1207,7 +1220,8 @@ export const OpenCaseResponse = z.object({
 // Routes, statuses, audit names, seed and builder notes: docs/gold-cases.md
 // =====================================================================================
 
-export const Permission = z.enum(["gold_case.submit", "gold_case.review"]);
+/** monitoring.view_team: Agent Monitoring shows the whole team (docs/agent-activity.md section 8); without it a person sees only their own figures. */
+export const Permission = z.enum(["gold_case.submit", "gold_case.review", "monitoring.view_team"]);
 export type Permission = z.infer<typeof Permission>;
 
 /** GET /v1/auth/demo-users: the seeded demo people the header can switch between. */

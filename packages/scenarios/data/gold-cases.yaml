@@ -20,7 +20,7 @@ staff:
     name: Rina K.
     role: Team Lead
     team: Kirana Care EN
-    permissions: [gold_case.submit, gold_case.review]
+    permissions: [gold_case.submit, gold_case.review, monitoring.view_team]
 
 # Teams a Gold Case or Playbook can be scoped to. An agent sees guidance only for their own team.
 teams: [Kirana Care EN, Kirana Care BM, Kirana Business Care]

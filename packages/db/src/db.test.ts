@@ -82,7 +82,7 @@ describe("demo database", () => {
     expect(rows.map((r) => [r.id, r.name, r.role, JSON.parse(r.permissions), r.maxSlots, r.status])).toEqual([
       ["chiew", "Chiew", "Agent", ["gold_case.submit"], 3, "offline"],
       ["aisyah", "Aisyah R.", "QA Reviewer", ["gold_case.submit", "gold_case.review"], 0, "offline"],
-      ["rina", "Rina K.", "Team Lead", ["gold_case.submit", "gold_case.review"], 0, "offline"],
+      ["rina", "Rina K.", "Team Lead", ["gold_case.submit", "gold_case.review", "monitoring.view_team"], 0, "offline"],
     ]);
   });
 
