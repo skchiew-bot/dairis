@@ -14,6 +14,7 @@ import { HttpError, type AppContext } from "../context.js";
 import { parseInput } from "../http.js";
 import { actorOf, sessionOf } from "../quality/format.js";
 import { liveCustomerTurn } from "../live/turn.js";
+import { sessionWorld } from "../live/world.js";
 import { liveSurveyReply } from "../live/surveyReply.js";
 import { receiveCustomerMessage } from "../chats/receive.js";
 
@@ -23,6 +24,16 @@ import { receiveCustomerMessage } from "../chats/receive.js";
  * The persona carries masked identifiers only. Identity answers stay tokens ("[answer: ...]") and need no model call.
  */
 export async function simulatorRoutes(app: FastifyInstance, ctx: AppContext) {
+  /**
+   * The demo controls below act on Simulator chats only. A chat of the other world is 404, as on the chat routes: a Simulator session
+   * (or a request with no session, which is served the Simulator world) never reads or changes a Live chat through them.
+   */
+  const chatInWorld = (req: Parameters<typeof sessionWorld>[1], id: string) => {
+    const chat = ctx.db.select().from(schema.chats).where(eq(schema.chats.id, id)).get();
+    if (!chat || chat.world !== sessionWorld(ctx, req)) throw new HttpError(404, `Chat ${id} not found`);
+    return chat;
+  };
+
   app.post("/v1/simulator/customer-turn", async (req) => {
     const { chatId } = parseInput(CustomerTurnRequest, req.body);
     const chat = ctx.db.select().from(schema.chats).where(eq(schema.chats.id, chatId)).get();
@@ -78,8 +89,7 @@ export async function simulatorRoutes(app: FastifyInstance, ctx: AppContext) {
     const { quiet } = parseInput(SimulatorQuiet, req.body);
     const session = sessionOf(ctx, req);
     if (session?.mode === "production" || (!session && ctx.env.LIVE_PRODUCTION_ENABLED === "true")) throw new HttpError(403, "Customer Goes Quiet is a demo control. Use Simulator mode.");
-    const chat = ctx.db.select().from(schema.chats).where(eq(schema.chats.id, req.params.id)).get();
-    if (!chat) throw new HttpError(404, `Chat ${req.params.id} not found`);
+    const chat = chatInWorld(req, req.params.id);
     if (chat.section === "ended") throw new HttpError(409, "This chat has ended");
     const before = stateOf(chat).quiet;
     patchState(ctx.db, chat.id, { quiet });
@@ -100,8 +110,7 @@ export async function simulatorRoutes(app: FastifyInstance, ctx: AppContext) {
    */
   app.post<{ Params: { id: string } }>("/v1/simulator/chats/:id/another-account", async (req) => {
     simulatorOnly(req, "Customer Asks About Another Account");
-    const chat = ctx.db.select().from(schema.chats).where(eq(schema.chats.id, req.params.id)).get();
-    if (!chat) throw new HttpError(404, `Chat ${req.params.id} not found`);
+    const chat = chatInWorld(req, req.params.id);
     if (!chat.agentId) throw new HttpError(409, "This chat is still waiting for an agent");
     if (chat.section === "ended") throw new HttpError(409, "This chat has ended");
     const sc = scenarioOf(ctx, chat);
@@ -117,14 +126,14 @@ export async function simulatorRoutes(app: FastifyInstance, ctx: AppContext) {
   /** GET /v1/simulator/chats/:id/inquiry-turn: what the simulated customer does next for an added inquiry. Tokens only; changes nothing. */
   app.get<{ Params: { id: string } }>("/v1/simulator/chats/:id/inquiry-turn", async (req) => {
     simulatorOnly(req, "The inquiry simulator");
-    if (!ctx.db.select({ id: schema.chats.id }).from(schema.chats).where(eq(schema.chats.id, req.params.id)).get()) throw new HttpError(404, `Chat ${req.params.id} not found`);
+    chatInWorld(req, req.params.id);
     return SimulatorInquiryTurn.parse(ctx.engine.inquiryTurn(req.params.id));
   });
 
   /** GET /v1/simulator/chats/:id/articulator-turn: whether the simulated customer is confused by the last agent message (Articulator AI). Changes nothing. */
   app.get<{ Params: { id: string } }>("/v1/simulator/chats/:id/articulator-turn", async (req) => {
     simulatorOnly(req, "The Articulator AI simulator");
-    if (!ctx.db.select({ id: schema.chats.id }).from(schema.chats).where(eq(schema.chats.id, req.params.id)).get()) throw new HttpError(404, `Chat ${req.params.id} not found`);
+    chatInWorld(req, req.params.id);
     return SimulatorArticulatorTurn.parse(ctx.engine.articulatorTurn(req.params.id));
   });
 
@@ -133,6 +142,7 @@ export async function simulatorRoutes(app: FastifyInstance, ctx: AppContext) {
     simulatorOnly(req, "Account holder approval");
     const number = Number(req.params.number);
     if (!Number.isInteger(number)) throw new HttpError(400, "Invalid request. params.number: must be a whole number");
+    chatInWorld(req, req.params.id);
     await ctx.engine.grantAuthorisation(req.params.id, number, "simulator");
     return SimulatorAuthoriseResponse.parse({ chatId: req.params.id, number, authorisation: "granted" });
   });

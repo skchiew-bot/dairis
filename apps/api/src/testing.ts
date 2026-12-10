@@ -1,5 +1,5 @@
 import { DDL, openDb, seed } from "@dairis/db";
-import { buildApp, type App } from "./app.js";
+import { buildApp, type App, type BuildOptions } from "./app.js";
 import type { AppEnv } from "./context.js";
 
 /** A fresh in-memory demo database (DDL + seed). Never touches ./data/airis.db. */
@@ -16,9 +16,26 @@ export function freshDb() {
   return openDb(":memory:", template);
 }
 
-export async function makeTestApp(env: AppEnv = {}) {
-  const { sqlite, db } = freshDb();
-  const app = await buildApp({ db, sqlite, env: { AI_PROVIDER: "mock", HEARTBEAT_MS: 15000, AIRIS_AUTO_DELAY_MS: 30000, CHAT_REMINDERS: "off", KEEP_WARM: "off", SEND_PAUSE: "off", NEXT_STEP_CHECK: "off", REPLY_CONSOLIDATION: "off", SMTP_HOST: "", MAILPIT_API: "http://127.0.0.1:1", ...env } });
+/** The env every test app starts from: the Mock provider, no timers that fire on their own, no mail. */
+export const TEST_ENV: AppEnv = { AI_PROVIDER: "mock", HEARTBEAT_MS: 15000, AIRIS_AUTO_DELAY_MS: 30000, CHAT_REMINDERS: "off", KEEP_WARM: "off", SEND_PAUSE: "off", NEXT_STEP_CHECK: "off", REPLY_CONSOLIDATION: "off", SMTP_HOST: "", MAILPIT_API: "http://127.0.0.1:1" };
+
+export interface RegisteredRoute {
+  method: string;
+  url: string;
+}
+const registered = new WeakMap<object, RegisteredRoute[]>();
+
+/** Every route the app registered (one entry per method, HEAD included), in registration order. Read from Fastify's onRoute hook, never a hand-written list. */
+export const routesOf = (app: App): RegisteredRoute[] => [...(registered.get(app) ?? [])];
+
+export async function makeTestApp(env: AppEnv = {}, opts: Pick<BuildOptions, "db" | "sqlite" | "liveModels"> = {}) {
+  const { sqlite, db } = opts.db ? { sqlite: opts.sqlite, db: opts.db } : freshDb();
+  const routes: RegisteredRoute[] = [];
+  const onRoute = (r: { method: string | string[]; url: string }) => {
+    for (const m of Array.isArray(r.method) ? r.method : [r.method]) routes.push({ method: String(m).toUpperCase(), url: r.url });
+  };
+  const app = await buildApp({ db, sqlite, env: { ...TEST_ENV, ...env }, liveModels: opts.liveModels, onRoute });
+  registered.set(app, routes);
   return app;
 }
 

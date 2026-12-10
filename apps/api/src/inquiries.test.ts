@@ -3,7 +3,7 @@ import { AccountSearchResponse, AirisPanel, ChatDetail, RevealResponse } from "@
 import { schema } from "@dairis/db";
 import { detectType, mentionsIn, normalise } from "./chats/accountSearch.js";
 import { createSimulator } from "../../simulator/src/simulator.js";
-import { makeTestApp, PHONES, waPayload } from "./testing.js";
+import { bearerFor, makeTestApp, PHONES, waPayload } from "./testing.js";
 import { useWorkbenchApp } from "./workbench.helpers.js";
 
 const MEI = "C-1002";
@@ -64,7 +64,8 @@ const add = (id: string, body: object) => post(`/v1/chats/${id}/inquiries`, body
 const checks = async (phone: string) => {
   for (const t of TOKENS) await say(phone, t);
 };
-const reveal = (id: string, body: object) => post(`/v1/chats/${id}/reveal`, body);
+/** A reveal needs a signed-in person: Chiew, whose chats these are. */
+const reveal = async (id: string, body: object) => h.app.inject({ method: "POST", url: `/v1/chats/${id}/reveal`, payload: body, headers: await bearerFor(h.app, "chiew") });
 const state = (id: string) => JSON.parse(h.chatRow(id).state) as { verifyOrder: number[]; activeInquiry: number };
 
 describe("POST /v1/chats/{id}/accounts/search", () => {

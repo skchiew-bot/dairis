@@ -29,7 +29,7 @@ export interface RawReply {
 }
 
 /** A safe answer for each task when the model could not give a usable one, so a chat never crashes. Always paired with confidence 0. */
-const FALLBACK_OUTPUT: Record<AirisTask, unknown> = {
+export const FALLBACK_OUTPUT: Record<AirisTask, unknown> = {
   handover_summary: { path: "", summary: "", intent: "unknown", language: "English" },
   message_check: { result: "blocked", reason: "check_unavailable", rewrite: "Please rephrase your message and send it again." },
   abuse_detect: { abusive: false, severity: "none" },
