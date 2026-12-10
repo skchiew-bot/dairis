@@ -13,7 +13,6 @@ import { scenarioOf } from "../airis/panel.js";
 import { chatAuditTrail } from "../audit/trail.js";
 import { getChatDetail, listChats, scenarioForCustomer } from "../chats/views.js";
 import { findScenario, sessionWorld, worldOfCustomerId } from "../live/world.js";
-import { sessionOf } from "../quality/format.js";
 import { AssistFeedback, AssistFeedbackResponse } from "@dairis/contracts";
 import { recordAssistFeedback } from "../activity/assist.js";
 
@@ -28,17 +27,19 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     return chat;
   };
 
-  /** Live mode: a signed-in session serves one world, and a chat of the other world is 404 on every route. A request with no session (the simulator, tests) is not narrowed. */
+  /**
+   * Live mode: a session serves one world, and a chat or customer of the other world is 404 on every route. A request with no session
+   * (the simulator, tests) is served the Simulator (telco) world, as sessionWorld says, so only a Live sign-in ever reaches a Live chat.
+   */
   app.addHook("preHandler", async (req) => {
-    const session = sessionOf(ctx, req);
-    if (!session) return;
     const params = (req.params ?? {}) as { id?: string };
     if (!params.id) return;
+    const world = sessionWorld(ctx, req);
     if (req.url.startsWith("/v1/chats/")) {
       const chat = ctx.db.select({ w: schema.chats.world }).from(schema.chats).where(eq(schema.chats.id, params.id)).get();
-      if (chat && chat.w !== session.world) throw new HttpError(404, `Chat ${params.id} not found`);
+      if (chat && chat.w !== world) throw new HttpError(404, `Chat ${params.id} not found`);
     } else if (req.url.startsWith("/v1/customers/")) {
-      if (worldOfCustomerId(params.id) !== session.world) throw new HttpError(404, `Customer ${params.id} not found`);
+      if (worldOfCustomerId(params.id) !== world) throw new HttpError(404, `Customer ${params.id} not found`);
     }
   });
 
@@ -143,10 +144,12 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     return ChatActionResponse.parse({ chatId: chat.id, panel });
   });
 
+  /** A full value leaves the API only here: 401 without a signed-in person, and the audit row names the person who saw it. */
   app.post<{ Params: { id: string } }>("/v1/chats/:id/reveal", async (req) => {
+    const person = signedIn(ctx, req);
     const { field, inquiry } = parseInput(RevealFieldBody, req.body);
     const chat = mustChat(req.params.id);
-    return RevealResponse.parse(await ctx.engine.reveal(chat.id, field, chat.agentId ?? "unassigned", inquiry));
+    return RevealResponse.parse(await ctx.engine.reveal(chat.id, field, person.id, inquiry));
   });
 
   /** Find an Account: exact matches only, masked values only. Audited chat.account_search without the query. */

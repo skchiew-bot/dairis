@@ -19,6 +19,8 @@ afterEach(async () => {
 });
 
 const post = (url: string, payload?: unknown) => app.inject({ method: "POST", url, payload: payload as object });
+/** A reveal needs a signed-in person: Chiew, whose chats these are. */
+const reveal = async (id: string, field: string) => app.inject({ method: "POST", url: `/v1/chats/${id}/reveal`, payload: { field }, headers: await bearerFor(app, "chiew") });
 const online = () => post("/v1/agents/chiew/status", { status: "available" });
 /** The customer says something (what the simulator does), then Airis finishes what it scheduled. */
 const say = async (phone: string, text: string) => {
@@ -120,7 +122,7 @@ describe("identity verification and reveal", () => {
   it("reveal: 403 before verification, value after, a second reveal ends the first, two audit rows, no value in them", async () => {
     await online();
     await say(PHONES.nadia, "I’m going to Tokyo next week, will my data work?");
-    const denied = await post("/v1/chats/C-1001/reveal", { field: "nric" });
+    const denied = await reveal("C-1001", "nric");
     expect(denied.statusCode).toBe(403);
     expect(audits("chat.field_revealed")).toHaveLength(0);
     expect(audits("chat.reveal_denied")).toHaveLength(1);
@@ -129,9 +131,9 @@ describe("identity verification and reveal", () => {
     await act("C-1001", "verify_identity");
     for (const t of ["[answer: date of birth]", "[answer: NRIC last 4]", "[answer: postcode]"]) await say(PHONES.nadia, t);
 
-    const first = RevealResponse.parse((await post("/v1/chats/C-1001/reveal", { field: "nric" })).json());
+    const first = RevealResponse.parse((await reveal("C-1001", "nric")).json());
     expect(first).toMatchObject({ field: "nric", value: "900314-18-5126", ttlSeconds: 3 });
-    const second = RevealResponse.parse((await post("/v1/chats/C-1001/reveal", { field: "phone" })).json());
+    const second = RevealResponse.parse((await reveal("C-1001", "phone")).json());
     expect(second.value).toBe("+60 12-000 0123");
     const done = audits("chat.field_revealed");
     expect(done).toHaveLength(2);
@@ -139,7 +141,7 @@ describe("identity verification and reveal", () => {
     expect(JSON.parse(done[1].payload!)).toMatchObject({ field: "phone", endedPrevious: "nric" });
     expect(first.auditId).toBe(done[0].id);
     for (const a of done) expect(a.payload).not.toMatch(/900314|5126|0123/);
-    expect((await post("/v1/chats/C-1001/reveal", { field: "email" })).statusCode).toBe(400);
+    expect((await reveal("C-1001", "email")).statusCode).toBe(400);
   });
 
   it("customers whose request needs no identity check still get 403 for name, nric and phone until verified", async () => {
@@ -147,7 +149,7 @@ describe("identity verification and reveal", () => {
     await say(PHONES.meiLing, "My home WiFi keeps dropping every evening. I already restarted the router.");
     await say(PHONES.jason, "Still waiting for the new SIM. It’s been 5 days. This is ridiculous.");
     for (const id of ["C-1002", "C-1003"]) {
-      for (const field of ["name", "nric", "phone"]) expect((await post(`/v1/chats/${id}/reveal`, { field })).statusCode).toBe(403);
+      for (const field of ["name", "nric", "phone"]) expect((await reveal(id, field)).statusCode).toBe(403);
     }
     expect(audits("chat.reveal_denied")).toHaveLength(6);
     expect(audits("chat.field_revealed")).toHaveLength(0);

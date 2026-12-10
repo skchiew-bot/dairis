@@ -3,6 +3,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { schema } from "@dairis/db";
 import type { InteractionChannel, MessageCheck } from "@dairis/contracts";
+import { FALLBACK_OUTPUT } from "../ai/real.js";
 import { MessageCheckOut } from "../ai/types.js";
 import { redact } from "../audit/index.js";
 import { caseFacts } from "./facts.js";
@@ -48,7 +49,14 @@ export async function checkMessage(ctx: AppContext, chat: { id: string; scenario
   // A real provider also gets the case facts, so response validation can judge accuracy (docs/behavioral-intelligence.md 5.6).
   const full = ctx.ai.providerFor(chat.id) === "mock" ? base : { ...base, intent: sc ? parseHandover(sc.handoverSummary).intent : null, customerName: sc?.customer.maskedName ?? null, transcript: recentTranscript(ctx, chat.id), facts: caseFacts(ctx, chat) };
   const input = on ? chatInput(ctx, chat, full) : full;
-  const run = await ctx.ai.run("message_check", input, MessageCheckOut, chatMeta(ctx, chat));
+  let run;
+  try {
+    run = await ctx.ai.run("message_check", input, MessageCheckOut, chatMeta(ctx, chat));
+  } catch {
+    // A model client that throws (rather than giving a provider's own safe answer) gets that same safe answer here, so the rules still
+    // validate the reply and the model's criteria show as not assessed. The failed call is already metered, with its error class only.
+    return { ...MessageCheckOut.parse(FALLBACK_OUTPUT.message_check), confidence: 0, cacheHit: false, model: ctx.ai.modelFor(chat.id) };
+  }
   if (on && run.confidence > 0) {
     const fresh = ctx.db.select({ state: schema.chats.state }).from(schema.chats).where(eq(schema.chats.id, chat.id)).get();
     const cache = { ...stateOf({ state: fresh?.state ?? "{}" }).checkCache, [key]: run.output };

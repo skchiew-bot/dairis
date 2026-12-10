@@ -52,6 +52,8 @@ export interface BuildOptions {
   liveModels?: Models;
   /** Built web app (apps/web/dist). When set, the API serves it on its own port, as in the container. */
   webDistDir?: string;
+  /** Tests only: told about every route as it is registered (the security sweep tries each one). */
+  onRoute?: (route: { method: string | string[]; url: string }) => void;
 }
 
 /** Builds the Airis API without listening, so tests can use app.inject. */
@@ -110,6 +112,10 @@ export async function buildApp(opts: BuildOptions = {}): Promise<App> {
   ctx.engine = new Engine(ctx);
 
   const app = Fastify({ logger: opts.logger ?? false, forceCloseConnections: true });
+  if (opts.onRoute) {
+    const tell = opts.onRoute;
+    app.addHook("onRoute", (route) => tell({ method: route.method, url: route.url }));
+  }
   // Governance and observability (docs/behavioral-intelligence.md section 10). Root hooks first, so every route registered below gets them:
   // the correlation id, the request timing window, and settings.manage on every settings route that changes a value.
   registerCorrelation(app);

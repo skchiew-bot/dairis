@@ -267,7 +267,7 @@ describe("GET /v1/observability/trace/:correlationId", () => {
   it("never shows a revealed value, a typed draft or a full personal value in a summary", async () => {
     await nadiaVerified();
     const reveal = cid("reveal");
-    const r = await app.inject({ method: "POST", url: `/v1/chats/${NADIA}/reveal`, payload: { field: "nric" }, headers: withId(reveal) });
+    const r = await app.inject({ method: "POST", url: `/v1/chats/${NADIA}/reveal`, payload: { field: "nric" }, headers: withId(reveal, await bearerFor(app, "chiew")) });
     expect(r.statusCode).toBe(200);
     const value = (r.json() as { value: string }).value;
     expect(value).toMatch(/\d{6}-\d{2}-\d{4}/);
