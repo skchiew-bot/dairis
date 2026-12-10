@@ -3,7 +3,10 @@ import type { AirisPanel, Journey, StruggleAssessment } from "@dairis/contracts"
 import airisLogo from "../../brand/logos/Airis_Logo_Colour.png";
 import { Button, StatusPill, sentenceCase, titleCase, type Tone } from "../../ui";
 import { caseButtonLabel, journeySummaryText, openedCaseText, ticketStatusLabel, ticketStatusTone } from "./airisView";
-import { ChannelIcon, Check, Sparkle } from "./icons";
+import { ChannelIcon, Check, Sparkle, channelName } from "./icons";
+import type { AssistOffer } from "@dairis/contracts";
+import { AssistCard } from "./AssistCard";
+import { feedbackKey, shouldSendFeedback, type AssistAction } from "./assistView";
 import { ReaderCard } from "./ReaderCard";
 import { StateMessage } from "./StateMessage";
 import { caseActionLabel, intentLabel } from "./labels";
@@ -108,7 +111,7 @@ function JourneyCard({ journey, onRetry }: { journey: Loadable<Journey>; onRetry
           <li style={{ display: "flex", gap: 10 }}>
             <span aria-hidden="true" style={{ ...dotted, background: "var(--status-ok-strong)" }} />
             <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <span style={{ display: "flex", gap: 6, alignItems: "center" }}><ChannelIcon channel={j.today.channel} size={14} /><strong>Today</strong> · WhatsApp</span>
+              <span style={{ display: "flex", gap: 6, alignItems: "center" }}><ChannelIcon channel={j.today.channel} size={14} /><strong>Today</strong> · {channelName(j.today.channel)}</span>
               {j.today.summary && <span style={{ color: "var(--ink-muted)" }}>{j.today.summary}</span>}
             </span>
           </li>
@@ -160,14 +163,24 @@ function HelpNudge({ nudge, canOpenBrief, onOpenBrief }: { nudge: string; canOpe
   );
 }
 
-export function AirisColumn({ onInquiryAction, busy, chatSelected, panel, journey, caseState, onOpenCase, onRetry, chatId, view, setView, tick, updated, onPanel, consolidationOn, waitingNoteHeld, onSendSuggested, struggle = null }: {
+export function AirisColumn({ onInquiryAction, busy, chatSelected, panel, journey, caseState, onOpenCase, onRetry, chatId, view, setView, tick, updated, onPanel, consolidationOn, waitingNoteHeld, onSendSuggested, struggle = null, assist = null, onAssistFeedback }: {
   onInquiryAction: (type: "verify_identity" | "request_authorisation", inquiry: number) => void; busy: boolean;
   chatSelected: boolean; panel: Loadable<AirisPanel>; journey: Loadable<Journey>; caseState: CaseState; onOpenCase: (a: "new" | "reopen" | "follow_up") => void; onRetry: () => void;
   chatId: string | null; view: AssistView; setView: (v: AssistView) => void; tick: number; updated: boolean; onPanel: (p: AirisPanel) => void;
   consolidationOn: boolean; waitingNoteHeld: boolean; onSendSuggested: (text: string) => void;
   /** ChatDetail.struggle: only its agentNudge is shown to the agent. */
   struggle?: StruggleAssessment | null;
+  /** ChatDetail.assist (5.8): help Airis offered without being asked. Feedback goes to POST /v1/chats/{id}/assist/feedback. */
+  assist?: AssistOffer | null; onAssistFeedback?: (offerId: string, action: AssistAction) => void;
 }) {
+  // Each feedback action goes once per offer; a dismissed offer stays hidden on this screen until Airis offers again.
+  const [sentFeedback, setSentFeedback] = useState<ReadonlySet<string>>(new Set());
+  const offer = chatSelected && assist && !sentFeedback.has(feedbackKey(assist.offerId, "dismissed")) ? assist : null;
+  const feedback = (action: AssistAction) => {
+    if (!assist || !shouldSendFeedback(sentFeedback, assist.offerId, action)) return;
+    setSentFeedback((s) => new Set(s).add(feedbackKey(assist.offerId, action)));
+    onAssistFeedback?.(assist.offerId, action);
+  };
   const column = useRef<HTMLElement>(null);
   const p = panel.data;
   const abuseCritical = !!p?.abuse && (p.abuse.warnings >= 2 || p.closed?.reason === "abuse_policy");
@@ -192,7 +205,11 @@ export function AirisColumn({ onInquiryAction, busy, chatSelected, panel, journe
         {opened && tag ? (<><span className="pb-div" aria-hidden="true" /><span className="pb-tag">{tag}</span></>)
           : <span style={{ fontSize: 14, color: "var(--muted-on-lavender)" }}>{chatSelected ? "Reading this chat and checking every message" : "Waiting for a chat"}</span>}
       </div>
-      {nudge && <HelpNudge nudge={nudge} canOpenBrief={!!p && !!(p.brief || p.handover)} onOpenBrief={openBrief} />}
+      {offer && !opened && chatId && (
+        <AssistCard offer={offer} nudge={nudge} onFeedback={feedback}
+          onOpenGold={(id) => open({ kind: "gold", id, back: { kind: "brief" } })} onOpenPlaybook={(id) => open({ kind: "playbook", id })} onOpenArticle={(id) => open({ kind: "article", id, back: { kind: "brief" } })} />
+      )}
+      {nudge && !offer && <HelpNudge nudge={nudge} canOpenBrief={!!p && !!(p.brief || p.handover)} onOpenBrief={openBrief} />}
       {opened && chatId && view.kind === "playbook" && (
         <PlaybookView chatId={chatId} playbookId={view.id} tick={tick} onBack={() => open({ kind: "brief" })} onArticle={(id) => open({ kind: "article", id, back: view })} onGold={(id) => open({ kind: "gold", id, back: view })} onPanel={onPanel} />
       )}

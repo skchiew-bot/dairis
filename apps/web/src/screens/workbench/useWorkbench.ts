@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AirisPanel, ArticulatedSend, Event, Journey } from "@dairis/contracts";
 import { addInquiry, keepArticulator, askAboutAnotherAccount, chatAction, getAgent, selectInquiry, getReplyConsolidation, holdCancel, holdSend, closeChat, getAirisPanel, getChat, getJourney, listChats, setCustomerQuiet, openCase, revealField, sendMessage, setAgentStatus, setWaiting } from "../../api/client";
-import type { ChatDetailT, ChatSummaryT, CloseReason, FieldName, SendMessageResponseT } from "../../api/types";
+import type { ChatDetailT, ChatSummaryT, CloseReason, FieldName } from "../../api/types";
+import { postAssistFeedback } from "../../api/client";
+import { sendOutcome, showsOwnCard, type SendExtras, type SendOutcome } from "./sendFlow";
+import { waitingBody } from "./pendingView";
 
 export type Loadable<T> = { state: "idle" | "loading" | "ready" | "unavailable" | "error"; data: T | null; error?: string };
 const idle = <T,>(): Loadable<T> => ({ state: "idle", data: null });
@@ -171,17 +174,31 @@ export function useWorkbench(agentId: string) {
     setActionNote(r.ok ? null : r.unavailable ? "Not available yet" : r.error ?? "That did not work.");
   };
 
-  /** Returns the API's answer so the composer can show the consolidation notice; null when the call failed. */
-  const send = async (text: string, useRewrite = false, sendAnyway = false, articulated?: ArticulatedSend, skipNextStep = false): Promise<SendMessageResponseT | null> => {
+  /**
+   * Returns the API's answer, sorted (sendFlow.ts), so the composer can show the consolidation notice, validation, advice, or the
+   * cooldown and burst refusals with the agent's choices. null when there was nothing to send. `extras` carries the agent's
+   * choice on a resend (pauseOverride, ignoreBurst, acknowledgeWarnings, advice); each is the agent's own button press.
+   */
+  const send = async (text: string, useRewrite = false, sendAnyway = false, articulated?: ArticulatedSend, skipNextStep = false, extras: SendExtras = {}): Promise<SendOutcome | null> => {
     const id = selected.current;
     if (!id || !text.trim()) return null;
     setBusy(true);
-    const r = await sendMessage(id, { text, ...(useRewrite ? { useRewrite: true } : {}), ...(sendAnyway ? { sendAnyway: true } : {}), ...(skipNextStep ? { skipNextStep: true } : {}), ...(articulated ? { articulated } : {}) });
+    const r = await sendMessage(id, { text, ...(useRewrite ? { useRewrite: true } : {}), ...(sendAnyway ? { sendAnyway: true } : {}), ...(skipNextStep ? { skipNextStep: true } : {}), ...(articulated ? { articulated } : {}), ...extras });
     setBusy(false);
-    note(r);
+    const outcome = sendOutcome(r);
+    // The cooldown card (with reasons) and the burst note show the API's message themselves; every other refusal uses the usual line.
+    if (showsOwnCard(outcome)) setActionNote(null); else note(r);
     refreshSelected();
     void loadChats();
-    return r.ok ? r.data : null;
+    return outcome;
+  };
+
+  /** Proactive assistance (5.8): the agent opened, used or dismissed what Airis offered. The API audits it; nothing else changes here. */
+  const assistFeedback = async (offerId: string, action: "opened" | "used" | "dismissed") => {
+    const id = selected.current;
+    if (!id) return;
+    const r = await postAssistFeedback(id, { offerId, action });
+    if (!r.ok && !r.unavailable) setActionNote(r.error);
   };
 
   /** Keep Mine: the API records that the agent kept this draft as written. */
@@ -191,13 +208,14 @@ export function useWorkbench(agentId: string) {
     await keepArticulator(id, draftHash);
   };
 
-  /** Waiting for Agent / Customer switch: the API stores it; the chat and the inbox are fetched again. A 409 shows its message under the header. */
-  const setWaitingOn = async (on: "agent" | "customer" | "internal" | "external") => {
+  /** Pending party (5.4): the API stores it, with the note for a dependency; the chat and the inbox are fetched again. A 409 shows its message beside the composer buttons. */
+  const setWaitingOn = async (on: "agent" | "customer" | "internal" | "external", partyNote?: string) => {
     const id = selected.current;
     if (!id) return;
     setBusy(true);
     setWaitingNote(null);
-    const r = await setWaiting(id, on);
+    const body = waitingBody(on, partyNote);
+    const r = await setWaiting(id, body.waitingOn, body.note);
     setBusy(false);
     if (!r.ok) setWaitingNote(r.unavailable ? "Not available yet" : r.error);
     refreshSelected();
@@ -341,5 +359,5 @@ export function useWorkbench(agentId: string) {
     void loadChats();
   };
 
-  return { finder, openFinder, closeFinder, chooseInquiry, addFoundInquiry, askAnother, chats, chatsError, chatsNotice, caseState, view, setView, tick, recommendationUpdated: selectedId ? !!fresh[selectedId] : false, setPanelData: (p: AirisPanel) => setPanel({ state: "ready", data: p }), openCaseAction, retryInbox, retryConversation, retryAiris, selectedId, select: setSelectedId, detail, panel, journey, agent, revealed, revealNote, actionNote, busy, onEvent, refreshAll, toggleStatus, send, keepMine, setWaitingOn, waitingNote, sendHeldNow, editHeld, debounceSeconds, act, close, setQuiet, reveal };
+  return { finder, openFinder, closeFinder, chooseInquiry, addFoundInquiry, askAnother, chats, chatsError, chatsNotice, caseState, view, setView, tick, recommendationUpdated: selectedId ? !!fresh[selectedId] : false, setPanelData: (p: AirisPanel) => setPanel({ state: "ready", data: p }), openCaseAction, retryInbox, retryConversation, retryAiris, selectedId, select: setSelectedId, detail, panel, journey, agent, revealed, revealNote, actionNote, busy, onEvent, refreshAll, toggleStatus, send, assistFeedback, keepMine, setWaitingOn, waitingNote, sendHeldNow, editHeld, debounceSeconds, act, close, setQuiet, reveal };
 }

@@ -7,6 +7,7 @@ import { ScreenHeader } from "../../shell/ScreenHeader";
 import { Button, Card, Toggle } from "../../ui";
 import { ReplyConsolidation } from "./ReplyConsolidation";
 import { AgentActivity } from "./AgentActivity";
+import { IntelligenceSettings } from "./IntelligenceSettings";
 
 type NumberKey = "firstReminderAfterMin" | "reminderCount" | "betweenRemindersMin" | "closeAfterFinalMin" | "agentWaitAlertMin" | "sendPauseSec";
 const FIELDS: { key: NumberKey; label: string; hint: string; step: number; min: number; max: number }[] = [
@@ -94,6 +95,7 @@ export function Settings() {
           <ChatTiming />
           <AgentActivity />
           <ReplyConsolidation />
+          <IntelligenceSettings />
         </div>
       </main>
     </div>

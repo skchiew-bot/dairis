@@ -4,7 +4,19 @@ import { Link } from "../../router";
 import { Button } from "../../ui";
 import type { Can } from "./GoldCases";
 import { Block, SourceChip, StatusPills } from "./parts";
-import { SOURCE_TYPE_OPTIONS, STATUS_OPTIONS, dateLabel } from "./goldView";
+import { SOURCE_TYPE_OPTIONS, STATUS_OPTIONS, dateLabel, relevanceOf, relevanceView, type RelevanceView } from "./goldView";
+import { StatusPill } from "../../ui";
+
+/** 5.9: Review Due when the API marks a case not current, and the reasons when it scored relevance. Nothing when it sent none. */
+function RelevanceNote({ r }: { r: RelevanceView | null }) {
+  if (!r) return null;
+  return (
+    <span data-relevance style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 4 }}>
+      {r.reviewDue && <span data-review-due><StatusPill tone="watch">Review Due</StatusPill>{r.reviewNote && <span className="caption" style={{ marginLeft: 6 }}>{r.reviewNote}</span>}</span>}
+      {r.reasons.length > 0 && <span className="caption" title={r.reasons.join(" · ")}>{`${r.score} · ${r.reasons[0]}${r.reasons.length > 1 ? ` · ${r.reasons.length - 1} more` : ""}`}</span>}
+    </span>
+  );
+}
 import { useLoad } from "./useLoad";
 
 /** Library: search, three filters and a table. Everything shown is what the API returns. */
@@ -72,7 +84,10 @@ export function Library({ can, refreshKey }: { can: Can; refreshKey: number }) {
                     <td><Link to={`/gold-cases/${g.id}`} style={{ fontWeight: 600 }}>{g.title}</Link></td>
                     <td>{g.categoryLabel} › {g.scenarioLabel}</td>
                     <td><SourceChip type={g.sourceType} /></td>
-                    <td><StatusPills status={g.status} revisionPending={g.revisionPending} /></td>
+                    <td>
+                      <StatusPills status={g.status} revisionPending={g.revisionPending} />
+                      <RelevanceNote r={relevanceView(relevanceOf(g))} />
+                    </td>
                     <td>{g.submittedBy}</td>
                     <td>{g.approvedBy ?? "—"}</td>
                     <td>{dateLabel(g.lastApprovedAt)}</td>

@@ -168,6 +168,21 @@ export const listWaInterventions = (q: Record<string, string | number | undefine
 export const listWaLlmCalls = (q: Record<string, string | number | undefined>) => call(`/v1/whatsapp-cost/llm-calls${query(q)}`, { schema: WaLlmCallList });
 export const listWaServiceMessages = (q: Record<string, string | number | undefined>) => call(`/v1/whatsapp-cost/service-messages${query(q)}`, { schema: WaServiceMessageList });
 
+// ---------- Behavioural intelligence, wave 2 (docs/behavioral-intelligence.md sections 5.3 to 5.9) ----------
+// Imported here, beside the calls that use them, so this block merges cleanly with other changes to the import list above.
+import { AssistFeedbackResponse, PacingSettings, ValidationGovernance, WhatsAppRateSettings, type AssistFeedback } from "@dairis/contracts";
+/** 5.3 Conversation Pacing. Reading is open to any signed-in person; a change needs settings.manage (403 otherwise). */
+export const getPacingSettings = () => call("/v1/settings/pacing", { schema: PacingSettings });
+export const putPacingSettings = (s: Partial<z.infer<typeof PacingSettings>>) => call("/v1/settings/pacing", { method: "PUT", body: s, schema: PacingSettings });
+/** 5.6 Response Validation governance: one action per criterion. */
+export const getValidationSettings = () => call("/v1/settings/validation", { schema: ValidationGovernance });
+export const putValidationSettings = (s: z.infer<typeof ValidationGovernance>) => call("/v1/settings/validation", { method: "PUT", body: s, schema: ValidationGovernance });
+/** 5.7 WhatsApp rates used for the savings figures. */
+export const getWhatsAppRates = () => call("/v1/settings/whatsapp-rates", { schema: WhatsAppRateSettings });
+export const putWhatsAppRates = (s: Partial<z.infer<typeof WhatsAppRateSettings>>) => call("/v1/settings/whatsapp-rates", { method: "PUT", body: s, schema: WhatsAppRateSettings });
+/** 5.8 The agent opened, used or dismissed help Airis offered without being asked. Audited airis.assist_feedback. */
+export const postAssistFeedback = (id: string, body: z.infer<typeof AssistFeedback>) => post(`/v1/chats/${enc(id)}/assist/feedback`, body, AssistFeedbackResponse);
+
 /** Downloads an export CSV with the session token. The file is whatever the API sends; nothing is built here. */
 export async function downloadWaCsv(kind: "interventions" | "llm-calls" | "service-messages" | "roi", q: Record<string, string | number | undefined> = {}): Promise<{ ok: boolean; error?: string }> {
   const token = getSession()?.token;

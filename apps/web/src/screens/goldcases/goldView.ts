@@ -1,5 +1,6 @@
 import type { z } from "zod";
-import type { GoldComparison, GoldCaseSource, GoldCaseStatus, GoldVersionView, PlaybookStep } from "@dairis/contracts";
+import type { GoldComparison, GoldCaseSource, GoldCaseStatus, GoldVersionView, PlaybookStep, GoldCaseRelevance } from "@dairis/contracts";
+import { GoldCaseRelevance as GoldCaseRelevanceSchema } from "@dairis/contracts";
 import type { Tone } from "../../ui";
 
 /** Presentation only. Statuses, hints and similarity all come from the API; this turns them into words and tones. */
@@ -88,6 +89,37 @@ export const SIGNAL_OPTIONS = [
 ] as const;
 
 export const stepKindLabel = (s: Pick<PlaybookStep, "kind">) => (s.kind === "decision" ? "Decision" : "Step");
+
+// ---------- Gold Case relevance and outdated protection (docs/behavioral-intelligence.md 5.9) ----------
+
+export type RelevanceView = { score: string; tone: Tone; reasons: string[]; version: string; reviewDue: boolean; reviewNote: string | null };
+
+/**
+ * How relevant a Gold Case is to this chat, as the API scored it: "Relevance 82%", the reasons (sentence case, as sent), the version,
+ * and Review Due when the API marks it not current (past its review date, withdrawn or superseded).
+ */
+export function relevanceView(r: GoldCaseRelevance | null | undefined): RelevanceView | null {
+  if (!r) return null;
+  const pct = Math.round(Math.max(0, Math.min(1, r.score)) * 100);
+  return {
+    score: `Relevance ${pct}%`,
+    tone: pct >= 75 ? "ok" : pct >= 50 ? "info" : "neutral",
+    reasons: r.reasons,
+    version: `Version ${r.version}`,
+    reviewDue: !r.current,
+    reviewNote: !r.current && r.reviewBy ? `Review by ${dateLabel(r.reviewBy)}` : null,
+  };
+}
+
+/**
+ * The relevance the API attached to a Gold Case row, read with the contract schema. A list item carries one only once the contract
+ * gives it the field; until then this is null and nothing extra shows.
+ */
+export function relevanceOf(item: object): GoldCaseRelevance | null {
+  const raw = (item as { relevance?: unknown }).relevance;
+  const parsed = GoldCaseRelevanceSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
 
 export const FIXED = {
   submit: "A high QA score does not publish a Gold Case. A different authorised reviewer must approve it.",

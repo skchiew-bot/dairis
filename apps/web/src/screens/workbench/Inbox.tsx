@@ -8,6 +8,7 @@ import { MoodAvatar } from "./MoodAvatar";
 import { waitLabel, waitShort } from "./waitLabel";
 import { REPLY_HINT, replyBrief } from "./replyLabel";
 import { TurnArrow } from "./TurnArrow";
+import { PARTY_STYLE, dependencyLine, isDependency, showsWaitTimer } from "./pendingView";
 import { burstNote } from "./activityView";
 import { timeLabel } from "../shared/load";
 import { useSession } from "../../api/session";
@@ -66,13 +67,38 @@ export function useNow(active = true) {
 /** Under the face: the m:ss counter while the chat waits on the agent; the amber pill from overdue on. The level is the API's. */
 function WaitTimer({ c, on }: { c: ChatSummaryT; on: boolean }) {
   const now = useNow();
-  if (c.waitingOn !== "agent" || !c.waitingSince) return null;
+  if (!showsWaitTimer(c.waitingOn) || !c.waitingSince) return null;
   const secs = secondsSince(c.waitingSince, now);
   return (
     <span data-wait-timer data-level={c.waitLevel ?? "ok"} style={{ display: "flex", justifyContent: "center", fontSize: 13, color: on ? "#fff" : "var(--on-chrome-2)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
       {c.waitLevel === "overdue" ? <span className="wb-wait-overdue">{waitShort(secs)}</span>
         : c.waitLevel === "critical" ? <span className="blink-amber wb-wait-critical">{waitShort(secs)}</span>
         : mmss(secs)}
+    </span>
+  );
+}
+
+/**
+ * 5.4: a chat waiting on an internal team or an external party names it, with a dot in the party's colour and the time it has
+ * waited. The level is the API's, counted with dependencyAlertMin; amber from overdue on, as the agent timer.
+ */
+function DependencyLine({ c, on }: { c: ChatSummaryT; on: boolean }) {
+  const now = useNow(isDependency(c.waitingOn) && !!c.waitingSince);
+  if (!isDependency(c.waitingOn)) return null;
+  const text = dependencyLine(c.waitingOn, c.waitingNote) ?? "";
+  const secs = c.waitingSince ? secondsSince(c.waitingSince, now) : null;
+  const s = PARTY_STYLE[c.waitingOn];
+  return (
+    <span data-pending-note={c.waitingOn} title={text} style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0, fontSize: 13, fontWeight: 600, color: on ? "#fff" : "var(--on-chrome-2)" }}>
+      <span aria-hidden="true" style={{ flex: "none", width: 8, height: 8, borderRadius: "50%", background: s.circle, boxShadow: `0 0 0 2px ${s.line}` }} />
+      <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{text}</span>
+      {secs !== null && (
+        <span data-dependency-wait data-level={c.waitLevel ?? "ok"} style={{ flex: "none", fontVariantNumeric: "tabular-nums" }}>
+          {c.waitLevel === "overdue" ? <span className="wb-wait-overdue">{waitShort(secs)}</span>
+            : c.waitLevel === "critical" ? <span className="blink-amber wb-wait-critical">{waitShort(secs)}</span>
+            : `· ${mmss(secs)}`}
+        </span>
+      )}
     </span>
   );
 }
@@ -141,7 +167,7 @@ export function Inbox({ chats, error, notice = null, onRetry, selectedId, onSele
                       </span>
                       <span style={{ gridColumn: 2, gridRow: 1, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, minWidth: 0 }}>
                         <span style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 6 }}>
-                          <TurnArrow waitingOn={c.waitingOn} setByAgent={!!c.waitingSetAt} />
+                          <TurnArrow waitingOn={c.waitingOn} setByAgent={!!c.waitingSetAt} source={c.waitingSource} note={c.waitingNote} />
                           <strong style={{ fontSize: 16, color: "#fff", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.customerName}</strong>
                           {replyBrief(c.customerReplySec) && <span data-reply-speed title={REPLY_HINT} style={{ flex: "none", whiteSpace: "nowrap", fontSize: 13, color: on ? "#F2F0FF" : "var(--on-chrome-2)", fontVariantNumeric: "tabular-nums" }}>{replyBrief(c.customerReplySec)}<span className="sr-only"> average reply time</span></span>}
                         </span>
@@ -160,6 +186,7 @@ export function Inbox({ chats, error, notice = null, onRetry, selectedId, onSele
                       </span>
                       <span style={{ gridColumn: 2, minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
                         <WaitStatus c={c} on={on} />
+                        <DependencyLine c={c} on={on} />
                         {c.burst && (
                           <span data-burst-note title={c.burst.text} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600, color: on ? "#fff" : "var(--on-chrome-2)", fontVariantNumeric: "tabular-nums" }}>
                             <Sparkle size={12} />{burstNote(c.burst)}

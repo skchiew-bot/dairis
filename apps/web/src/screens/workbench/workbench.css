@@ -29,3 +29,28 @@
 [data-turn-arrows="on"] .wb-turn-down { animation: wb-turn-down 1.5s ease-in-out infinite; }
 [data-turn-arrows="on"] .wb-turn-up { animation: wb-turn-up 2.5s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { [data-turn-arrows="on"] .wb-turn-down, [data-turn-arrows="on"] .wb-turn-up { animation: none; } }
+/* Pending party (docs/behavioral-intelligence.md 5.4): the two dependency glyphs move sideways and outwards, never up or down. */
+@keyframes wb-turn-side { 0% { transform: translateX(-1.5px); opacity: 1; } 100% { transform: translateX(1.5px); opacity: 0.2; } }
+@keyframes wb-turn-out { 0% { transform: translate(-1px, 1px); opacity: 1; } 100% { transform: translate(1.5px, -1.5px); opacity: 0.2; } }
+[data-turn-arrows="on"] .wb-turn-side { animation: wb-turn-side 2s ease-in-out infinite alternate; }
+[data-turn-arrows="on"] .wb-turn-out { animation: wb-turn-out 2s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { [data-turn-arrows="on"] .wb-turn-side, [data-turn-arrows="on"] .wb-turn-out { animation: none; } }
+/* The pending party menu opens upwards from the composer row. */
+.wb-party-menu { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30; width: 310px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px; box-shadow: 0 12px 32px rgba(32, 20, 90, 0.18); display: flex; flex-direction: column; gap: 2px; }
+.wb-party-item { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 10px; align-items: center; text-align: left; min-height: 44px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); padding: 4px 10px; font-size: 15px; font-weight: 600; }
+.wb-party-item:hover, .wb-party-item[aria-checked="true"] { background: var(--purple-100); }
+.wb-party-item small { grid-column: 2; font-size: 12.5px; font-weight: 400; color: var(--ink-muted); line-height: 16px; }
+/* Composer guard cards: validation, optimization advice, cooldown and burst. Pastel, never brand red. */
+/* The guard cards scroll among themselves past this height, so the reply box and Send stay on screen (1366 x 768 and up). */
+.wb-guard-stack { flex: none; display: flex; flex-direction: column; gap: 8px; max-height: max(160px, calc(100vh - 540px)); overflow-y: auto; }
+.wb-guard-stack > * { flex-shrink: 0; }
+.wb-guard-stack:empty { display: none; }
+.wb-guard { border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; color: var(--ink); }
+.wb-guard-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14.5px; }
+.wb-guard-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.wb-guard-row { display: grid; grid-template-columns: minmax(150px, auto) minmax(0, 1fr); column-gap: 10px; row-gap: 2px; align-items: start; }
+.wb-guard-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.wb-chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; border-radius: 999px; padding: 1px 10px; font-size: 12.5px; line-height: 20px; font-weight: 600; }
+.wb-reason { min-height: 34px; border-radius: 999px; border: 1.5px solid var(--purple); background: #fff; color: var(--status-info-ink); padding: 0 12px; font-size: 13.5px; font-weight: 600; }
+.wb-reason[aria-checked="true"] { background: var(--purple); color: #fff; }
+.wb-guard input[type="text"] { min-height: 34px; box-sizing: border-box; border: 1.5px solid var(--ink); border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: var(--ink); background: #fff; min-width: 0; }
