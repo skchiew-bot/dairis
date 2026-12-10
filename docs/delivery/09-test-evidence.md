@@ -12,7 +12,7 @@ Branch `claude/quirky-brown-a188wd`. All runs use the Mock provider, with outsid
 | --- | --- | --- |
 | Types | `pnpm typecheck` | Clean |
 | Unit, API and integration | `pnpm test` (Vitest) | 106 files, 1,206 tests, all passed |
-| Browser (end to end) | `pnpm e2e` (Playwright, Chromium) | 22 specs, 152 tests, all passed (9.1 min) |
+| Browser (end to end) | `pnpm e2e` (Playwright, Chromium) | 21 spec files, 152 tests, all passed (9.1 min) |
 
 A failing test was always fixed, never skipped. No test in the suite is skipped or marked as expected to fail.
 
