@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
 import { schema } from "@dairis/db";
-import { CustomerTurnRequest, CustomerTurnResponse, SurveyReplyRequest, SimulatorAnotherAccountResponse, SimulatorArticulatorTurn, SimulatorAuthoriseResponse, SimulatorInquiryTurn, SimulatorQuiet, SimulatorQuietResponse, WebhookResponse } from "@dairis/contracts";
+import { CustomerTurnRequest, CustomerTurnResponse, SurveyReplyRequest, SimulatorAnotherAccountResponse, SimulatorArticulatorTurn, SimulatorAuthoriseResponse, SimulatorEmailResponse, SimulatorInquiryTurn, SimulatorQuiet, SimulatorQuietResponse } from "@dairis/contracts";
 import { PlayCustomerOut, type PlayCustomerInput } from "../ai/types.js";
 import { freeTextOn } from "../ai/service.js";
 import { writeAudit, redact } from "../audit/index.js";
@@ -15,6 +15,7 @@ import { parseInput } from "../http.js";
 import { actorOf, sessionOf } from "../quality/format.js";
 import { liveCustomerTurn } from "../live/turn.js";
 import { liveSurveyReply } from "../live/surveyReply.js";
+import { receiveCustomerMessage } from "../chats/receive.js";
 
 /**
  * POST /v1/simulator/customer-turn: free-text mode only. The simulator asks what the customer says next and posts it
@@ -95,7 +96,7 @@ export async function simulatorRoutes(app: FastifyInstance, ctx: AppContext) {
 
   /**
    * POST /v1/simulator/chats/:id/another-account: Customer Asks About Another Account (Demo). The simulated customer sends the scenario's
-   * anotherAccount line through the same WhatsApp webhook as every other simulated message. Offline-safe: nothing leaves the API process.
+   * anotherAccount line on the chat's own channel, through the same receive path as every other customer message. Offline-safe: nothing leaves the API process.
    */
   app.post<{ Params: { id: string } }>("/v1/simulator/chats/:id/another-account", async (req) => {
     simulatorOnly(req, "Customer Asks About Another Account");
@@ -105,12 +106,10 @@ export async function simulatorRoutes(app: FastifyInstance, ctx: AppContext) {
     if (chat.section === "ended") throw new HttpError(409, "This chat has ended");
     const sc = scenarioOf(ctx, chat);
     if (!sc?.anotherAccount) throw new HttpError(409, "This customer has no other account to ask about");
-    const from = sc.customer.phoneFull.replace(/\D/g, "");
+    const customer = ctx.db.select().from(schema.customers).where(eq(schema.customers.id, chat.customerId)).get();
+    if (!customer) throw new HttpError(409, "The simulated message was not accepted");
     const messageId = `sim-another-${chat.id}-${randomUUID()}`;
-    const payload = { entry: [{ changes: [{ value: { contacts: [{ wa_id: from, profile: { name: sc.customer.fullName } }], messages: [{ id: messageId, from, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: sc.anotherAccount.text } }] } }] }] };
-    const res = await app.inject({ method: "POST", url: "/v1/channels/whatsapp/webhook", payload });
-    if (res.statusCode !== 200) throw new HttpError(res.statusCode === 404 ? 409 : 502, "The simulated message was not accepted");
-    WebhookResponse.parse(res.json());
+    await receiveCustomerMessage(ctx, { channel: chat.channel, messageId, customer, text: sc.anotherAccount.text });
     writeAudit(ctx.db, { actor: actorOf(ctx, req), action: "simulator.another_account", target: chat.id, payload: { messageId, length: sc.anotherAccount.text.length } });
     return SimulatorAnotherAccountResponse.parse({ chatId: chat.id, messageId });
   });
@@ -136,5 +135,20 @@ export async function simulatorRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!Number.isInteger(number)) throw new HttpError(400, "Invalid request. params.number: must be a whole number");
     await ctx.engine.grantAuthorisation(req.params.id, number, "simulator");
     return SimulatorAuthoriseResponse.parse({ chatId: req.params.id, number, authorisation: "granted" });
+  });
+
+  /**
+   * POST /v1/simulator/email: Customer Sends an Email (Demo), docs/agent-activity.md section 7. The on-demand email scenario never arrives
+   * on its own; this asks the simulator (event simulator.email_requested) to send its first email to POST /v1/channels/email/inbound,
+   * as the quiet control asks it to hold replies. Simulator mode only. 409 once that customer's email chat exists (reset to send it again).
+   */
+  app.post("/v1/simulator/email", async (req) => {
+    simulatorOnly(req, "Customer Sends an Email");
+    const sc = ctx.scenarios.chats.find((s) => s.arrival === "on_demand" && s.channel === "email");
+    if (!sc) throw new HttpError(409, "There is no demo email to send");
+    if (ctx.db.select({ id: schema.chats.id }).from(schema.chats).where(eq(schema.chats.scenarioId, sc.id)).get()) throw new HttpError(409, "The demo email has already arrived. Reset the demo to send it again.");
+    writeAudit(ctx.db, { actor: actorOf(ctx, req), action: "simulator.email_requested", target: null, payload: { scenarioId: sc.id, channel: sc.channel } });
+    ctx.bus.publish({ type: "simulator.email_requested", scenarioId: sc.id });
+    return SimulatorEmailResponse.parse({ requested: true, scenarioId: sc.id });
   });
 }

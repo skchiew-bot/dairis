@@ -27,6 +27,7 @@ import { readReplySettings } from "../replies/settings.js";
 import { redact } from "../audit/index.js";
 import { readChatTiming } from "../chats/timing.js";
 import { sendPausedUntil, sendPausedMessage } from "../chats/sendPause.js";
+import { channelRules, sendPauseSecFor } from "../chats/channels.js";
 import { ADVISE_MIN_LENGTH, nextStepDetails, nextStepDue, nextStepFlagFor, nextStepEnabled, nextStepMissing, stepNextStep } from "./nextStep.js";
 import { messagesOf } from "../chats/views.js";
 import { computeWait, reminderTagPattern, waitLevelOf } from "../chats/waiting.js";
@@ -152,6 +153,11 @@ export class Engine {
 
   // ---------- assignment ----------
 
+  /** Pulse Check ("Are you still there?") applies to Simulator chats on a channel that has one (not Live, not Email). */
+  private hasPulseCheck(chat: ChatRow, sc: ChatScenario) {
+    return sc.world !== "ewallet" && channelRules(chat.channel).pulseCheck;
+  }
+
   /** Step 0 runs when the chat is assigned: handover summary, case check and first emotion through the provider. */
   private async onAssigned(chatId: string) {
     const chat = this.chat(chatId);
@@ -165,13 +171,14 @@ export class Engine {
       this.ctx.ai.run("emotion", input, EmotionOut, meta),
     ]);
     patchState(this.ctx.db, chatId, { handover: handover.output, caseCheck: caseCheck.output });
-    this.ctx.db.update(schema.chats).set({ emotion: emo.output.emotion, section: sc.world === "ewallet" ? "active" : "pulse" }).where(eq(schema.chats.id, chatId)).run();
+    const pulse = this.hasPulseCheck(chat, sc);
+    this.ctx.db.update(schema.chats).set({ emotion: emo.output.emotion, section: pulse ? "pulse" : "active" }).where(eq(schema.chats.id, chatId)).run();
     const { action, linkedTicket, reasons, confidence } = caseCheck.output;
     this.ctx.bus.publish({ type: "airis.updated", chatId, emotion: emo.output.emotion, caseCheck: { action, ...(linkedTicket ? { linkedTicket } : {}), reasons, confidence } });
     this.audit(AIRIS, "airis.step_run", chatId, { step: 0, trigger: "chat_assigned", agentId: chat.agentId });
     // A queued chat already holds the customer's first message: step 0 is complete, so Pulse Check can go out.
-    // Live has no Pulse Check: a queued Live chat gets its emotion, suggestion and Active section now (a chat that was assigned on arrival already has them).
-    if (sc.world === "ewallet") {
+    // Live and Email have no Pulse Check: a queued chat gets its emotion, suggestion and Active section now (a chat that was assigned on arrival already has them).
+    if (!pulse) {
       const now = stateOf(this.chat(chatId)!);
       if (now.replies >= expectedReplies(sc, 0) && now.suggestion === null) await this.settle(chatId);
     } else if (stateOf(this.chat(chatId)!).replies >= expectedReplies(sc, 0)) this.scheduleAuto(chatId);
@@ -231,8 +238,8 @@ export class Engine {
         this.audit(AIRIS, "airis.suggestion_fallback", chatId, { step: chat.step, world: sc.world ?? "telco", source: suggestion ? (sc.world === "ewallet" ? "article" : "script") : "none" });
       }
     }
-    // Live (ewallet) chats have no Pulse Check greeting: the customer has already written, so the chat is Active.
-    const section = sc.world !== "ewallet" && (chat.step === 0 || (chat.step === 1 && stateOf(this.chat(chatId)!).replies < expectedReplies(sc, 1))) ? "pulse" : "active";
+    // Live (ewallet) and Email chats have no Pulse Check greeting: the customer has already written, so the chat is Active.
+    const section = this.hasPulseCheck(chat, sc) && (chat.step === 0 || (chat.step === 1 && stateOf(this.chat(chatId)!).replies < expectedReplies(sc, 1))) ? "pulse" : "active";
     this.ctx.db.update(schema.chats).set({ emotion: emo.output.emotion, section }).where(eq(schema.chats.id, chatId)).run();
     patchState(this.ctx.db, chatId, { suggestion });
     this.ctx.bus.publish({ type: "airis.updated", chatId, emotion: emo.output.emotion });
@@ -543,8 +550,8 @@ export class Engine {
   send(chatId: string, body: { text: string; useRewrite?: boolean; sendAnyway?: boolean; skipNextStep?: boolean; articulated?: { style: string } }, actor: string, now: Date = new Date()) {
     return this.lock(chatId, async () => {
       const chat = this.live(chatId);
-      // Message Sent and the Send Pause (docs/send-pause.md): refused before anything is checked, written or audited.
-      const pausedUntil = sendPausedUntil(messagesOf(this.ctx.db, chatId), readChatTiming(this.ctx).sendPauseSec, now);
+      // Message Sent and the Send Pause (docs/send-pause.md): refused before anything is checked, written or audited. Not on a channel without one (Email).
+      const pausedUntil = sendPausedUntil(messagesOf(this.ctx.db, chatId), sendPauseSecFor(chat.channel, readChatTiming(this.ctx).sendPauseSec), now);
       if (pausedUntil) {
         const message = sendPausedMessage(pausedUntil, now);
         throw new HttpError(409, message, { code: "send_paused", message, pausedUntil });

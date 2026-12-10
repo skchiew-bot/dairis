@@ -229,12 +229,12 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
       customerId: customer.id,
       headline: sc?.journey.headline ?? null,
       contacts: contacts.map((c) => ({ id: c.id, date: c.startedAt, channel: c.channel, summary: c.summary, ticketId: c.ticketId ?? null, ticketStatus: ticketStatusOf(ctx, c.ticketId) })),
-      today: chat ? { chatId: chat.id, channel: "whatsapp", startedAt: chat.createdAt, summary: todaySummary } : null,
+      today: chat ? { chatId: chat.id, channel: chat.channel, startedAt: chat.createdAt, summary: todaySummary } : null,
       caseCheck: cc ? { ...cc, linkedTicketStatus: ticketStatusOf(ctx, cc.linkedTicket) } : null,
-      // Counts match the list the agent sees: prior contacts plus today's chat. Channels are counted by family ("WhatsApp self-service" and today's WhatsApp chat are one channel).
+      // Counts match the list the agent sees: prior contacts plus today's chat. Channels are counted by family ("WhatsApp self-service" and today's WhatsApp chat are one channel); today's chat counts on its own channel.
       summary: {
         contacts: contacts.length + (chat ? 1 : 0),
-        channels: new Set([...contacts.map((c) => channelFamily(c.channel)), ...(chat ? ["whatsapp"] : [])]).size,
+        channels: new Set([...contacts.map((c) => channelFamily(c.channel)), ...(chat ? [chat.channel] : [])]).size,
         // Whole days from the first prior contact to the demo's "today" (the date the seed gives to "Today"), so the number does not drift with the real clock.
         days: contacts.length ? Math.max(0, Math.round((Date.parse(`${DEMO_TODAY}T00:00:00Z`) - Date.parse(`${contacts[0].startedAt.slice(0, 10)}T00:00:00Z`)) / 86_400_000)) : 0,
       },
