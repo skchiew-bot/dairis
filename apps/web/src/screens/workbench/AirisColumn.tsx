@@ -1,15 +1,15 @@
 import type { ReactNode } from "react";
-import type { AirisPanel, Journey } from "@dairis/contracts";
+import type { AirisPanel, Journey, StruggleAssessment } from "@dairis/contracts";
 import airisLogo from "../../brand/logos/Airis_Logo_Colour.png";
 import { Button, StatusPill, sentenceCase, titleCase, type Tone } from "../../ui";
 import { caseButtonLabel, journeySummaryText, openedCaseText, ticketStatusLabel, ticketStatusTone } from "./airisView";
-import { ChannelIcon, Check } from "./icons";
+import { ChannelIcon, Check, Sparkle } from "./icons";
 import { ReaderCard } from "./ReaderCard";
 import { StateMessage } from "./StateMessage";
 import { caseActionLabel, intentLabel } from "./labels";
 import { TONE_STYLE, emotionTone, toneOf } from "./tone";
 import type { AssistView, Loadable } from "./useWorkbench";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSession } from "../../api/session";
 import { Link } from "../../router";
 import { AgentBriefCard } from "../goldcases/AgentBriefCard";
@@ -145,12 +145,30 @@ function InquiryCard({ q, busy, onAct }: { q: NonNullable<AirisPanel["inquiry"]>
   );
 }
 
-export function AirisColumn({ onInquiryAction, busy, chatSelected, panel, journey, caseState, onOpenCase, onRetry, chatId, view, setView, tick, updated, onPanel, consolidationOn, waitingNoteHeld, onSendSuggested }: {
+/**
+ * Airis Can Help (docs/agent-activity.md section 5): the supportive nudge the API sends when two or more struggle signals agree.
+ * Pastel purple, never red: it offers help, it does not flag a fault. The button opens the Agent Brief.
+ */
+function HelpNudge({ nudge, canOpenBrief, onOpenBrief }: { nudge: string; canOpenBrief: boolean; onOpenBrief: () => void }) {
+  const t = TONE_STYLE.info;
+  return (
+    <section aria-label="Airis Can Help" data-airis-help style={{ margin: "0 14px", background: t.bg, border: `1.5px solid ${t.line}`, borderRadius: 14, padding: "10px 16px", fontSize: 14.5, color: "var(--ink)", display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
+      <h2 style={{ margin: 0, fontSize: 16, lineHeight: "24px", fontWeight: 700, color: "var(--status-info-ink)", display: "flex", alignItems: "center", gap: 6 }}><Sparkle size={15} />Airis Can Help</h2>
+      <span>{nudge}</span>
+      {canOpenBrief && <Button variant="secondary" onClick={onOpenBrief} style={{ minHeight: 40, borderRadius: 999, padding: "0 18px" }}>Open Agent Brief</Button>}
+    </section>
+  );
+}
+
+export function AirisColumn({ onInquiryAction, busy, chatSelected, panel, journey, caseState, onOpenCase, onRetry, chatId, view, setView, tick, updated, onPanel, consolidationOn, waitingNoteHeld, onSendSuggested, struggle = null }: {
   onInquiryAction: (type: "verify_identity" | "request_authorisation", inquiry: number) => void; busy: boolean;
   chatSelected: boolean; panel: Loadable<AirisPanel>; journey: Loadable<Journey>; caseState: CaseState; onOpenCase: (a: "new" | "reopen" | "follow_up") => void; onRetry: () => void;
   chatId: string | null; view: AssistView; setView: (v: AssistView) => void; tick: number; updated: boolean; onPanel: (p: AirisPanel) => void;
   consolidationOn: boolean; waitingNoteHeld: boolean; onSendSuggested: (text: string) => void;
+  /** ChatDetail.struggle: only its agentNudge is shown to the agent. */
+  struggle?: StruggleAssessment | null;
 }) {
+  const column = useRef<HTMLElement>(null);
   const p = panel.data;
   const abuseCritical = !!p?.abuse && (p.abuse.warnings >= 2 || p.closed?.reason === "abuse_policy");
   const session = useSession();
@@ -162,13 +180,19 @@ export function AirisColumn({ onInquiryAction, busy, chatSelected, panel, journe
   const backLabel = (v: AssistView) => (v.kind === "playbook" ? "Back to Playbook" : "Back to Agent Brief");
   const open = (v: AssistView) => setView(v);
   const tag = view.kind === "playbook" ? "Playbook" : view.kind === "article" ? "Article" : view.kind === "gold" ? "Gold Case" : null;
+  const nudge = chatSelected ? struggle?.agentNudge ?? null : null;
+  const openBrief = () => {
+    setView({ kind: "brief" });
+    setTimeout(() => column.current?.querySelector<HTMLElement>("[aria-label='Agent Brief']")?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
+  };
   return (
-    <aside aria-label="Airis" className="wb-col" style={{ background: "var(--surface-airis)", borderLeft: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 10, paddingBottom: 14 }}>
+    <aside ref={column} aria-label="Airis" className="wb-col" style={{ background: "var(--surface-airis)", borderLeft: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 10, paddingBottom: 14 }}>
       <div className="pb-head" style={{ padding: "14px 18px 6px", flexWrap: "wrap" }}>
         <img src={airisLogo} alt="Airis" style={{ height: 34, width: "auto" }} />
         {opened && tag ? (<><span className="pb-div" aria-hidden="true" /><span className="pb-tag">{tag}</span></>)
           : <span style={{ fontSize: 14, color: "var(--muted-on-lavender)" }}>{chatSelected ? "Reading this chat and checking every message" : "Waiting for a chat"}</span>}
       </div>
+      {nudge && <HelpNudge nudge={nudge} canOpenBrief={!!p && !!(p.brief || p.handover)} onOpenBrief={openBrief} />}
       {opened && chatId && view.kind === "playbook" && (
         <PlaybookView chatId={chatId} playbookId={view.id} tick={tick} onBack={() => open({ kind: "brief" })} onArticle={(id) => open({ kind: "article", id, back: view })} onGold={(id) => open({ kind: "gold", id, back: view })} onPanel={onPanel} />
       )}
