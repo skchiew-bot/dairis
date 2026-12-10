@@ -212,6 +212,13 @@ describe("POST /v1/chats/:id/messages", () => {
 describe("helpers", () => {
   it("redacts NRIC and phone values in audit payloads", () => {
     expect(redact("a 900314-18-5126 b +60 12-000 0123 c")).toBe("a [nric] b [phone] c");
+    expect(redact('{"phone":"60120000123","alt":"+6012-000 0456"}')).toBe('{"phone":"[phone]","alt":"[phone]"}');
+    expect(redact("call 60 12 000 0789 today")).toBe("call [phone] today");
+  });
+  it("leaves the digits inside ids alone, so a message or correlation id stays traceable", () => {
+    for (const id of ["demo-0d1e2a60-1234-5678-9abc-def012345678", "cor-6012-3456-7890-1234-567890123456", "demo-5f2c6041-2345-6789-a601-234567890123"]) {
+      expect(redact(JSON.stringify({ messageId: id }))).toBe(JSON.stringify({ messageId: id }));
+    }
   });
   it("chooses an available agent with a free slot", () => {
     expect(freeSlots({ id: "a", status: "offline", maxSlots: 3, active: 0 })).toBe(0);
