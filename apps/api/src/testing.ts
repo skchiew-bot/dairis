@@ -1,5 +1,5 @@
 import { DDL, openDb, seed } from "@dairis/db";
-import { buildApp } from "./app.js";
+import { buildApp, type App } from "./app.js";
 import type { AppEnv } from "./context.js";
 
 /** A fresh in-memory demo database (DDL + seed). Never touches ./data/airis.db. */
@@ -22,7 +22,17 @@ export async function makeTestApp(env: AppEnv = {}) {
   return app;
 }
 
-export const waPayload = (from: string, body: string, id = `wamid.${Math.random().toString(36).slice(2)}`) => ({
+/**
+ * Bearer headers for a seeded demo person, signed in through POST /v1/auth/demo. The default is rina, the Team Lead:
+ * every settings change needs settings.manage, so a test that changes settings signs in as her.
+ */
+export async function bearerFor(app: { inject: App["inject"] }, agentId = "rina"): Promise<{ authorization: string }> {
+  const r = await app.inject({ method: "POST", url: "/v1/auth/demo", payload: { mode: "simulator", agentId } });
+  if (r.statusCode !== 200) throw new Error(`Sign-in as ${agentId} failed with ${r.statusCode}`);
+  return { authorization: `Bearer ${(r.json() as { token: string }).token}` };
+}
+
+export const waPayload =(from: string, body: string, id = `wamid.${Math.random().toString(36).slice(2)}`) => ({
   entry: [{ changes: [{ value: { contacts: [{ wa_id: from, profile: { name: "Test" } }], messages: [{ id, from, timestamp: "1765069200", type: "text" as const, text: { body } }] } }] }],
 });
 

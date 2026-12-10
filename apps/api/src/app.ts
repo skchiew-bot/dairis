@@ -30,6 +30,11 @@ import { makeEnrich } from "./live/enrich.js";
 import { livePersonaScenarios } from "./live/world.js";
 import { liveRoutes } from "./routes/live.js";
 import { Engine } from "./airis/engine.js";
+import { CORRELATION_HEADER } from "@dairis/contracts";
+import { registerCorrelation } from "./observability/correlation.js";
+import { registerRequestTiming } from "./observability/requests.js";
+import { guardSettingsRoutes } from "./auth/permissions.js";
+import { observabilityRoutes } from "./routes/observability.js";
 
 export type App = FastifyInstance & { ctx: AppContext };
 
@@ -99,6 +104,11 @@ export async function buildApp(opts: BuildOptions = {}): Promise<App> {
   ctx.engine = new Engine(ctx);
 
   const app = Fastify({ logger: opts.logger ?? false, forceCloseConnections: true });
+  // Governance and observability (docs/behavioral-intelligence.md section 10). Root hooks first, so every route registered below gets them:
+  // the correlation id, the request timing window, and settings.manage on every settings route that changes a value.
+  registerCorrelation(app);
+  registerRequestTiming(app, ctx);
+  guardSettingsRoutes(app, ctx);
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof HttpError) return reply.status(err.statusCode).send(err.body ?? { error: err.message });
     if (err instanceof ZodError) return reply.status(500).send({ error: "Response did not match its contract" });
@@ -116,7 +126,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<App> {
     return reply.status(404).send({ error: "Not found" });
   });
 
-  await app.register(cors, { origin: [`http://localhost:${ctx.env.WEB_PORT ?? 5173}`], methods: ["GET", "HEAD", "POST", "PUT", "OPTIONS"] });
+  await app.register(cors, { origin: [`http://localhost:${ctx.env.WEB_PORT ?? 5173}`], methods: ["GET", "HEAD", "POST", "PUT", "OPTIONS"], exposedHeaders: [CORRELATION_HEADER] });
   await app.register(healthRoutes, ctx);
   await app.register(authRoutes, ctx);
   await app.register(agentRoutes, ctx);
@@ -132,6 +142,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<App> {
   await app.register(goldCaseRoutes, ctx);
   await app.register(playbookRoutes, ctx);
   await app.register(liveRoutes, ctx);
+  await app.register(observabilityRoutes, ctx);
   await app.register(eventRoutes, ctx);
 
   app.addHook("onClose", async () => {

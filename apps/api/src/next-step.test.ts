@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { AdviseDraftResponse, ChatDetail, CheckDraftResponse, DisplaySettings, NextStepDetails, SendMessageResponse } from "@dairis/contracts";
 import { loadScenarios, nextStepMissing } from "@dairis/scenarios";
 import { schema } from "@dairis/db";
-import { makeTestApp, PHONES, waPayload } from "./testing.js";
+import { bearerFor, makeTestApp, PHONES, waPayload } from "./testing.js";
 import { patchState } from "./airis/state.js";
 import { nextStepDefault } from "./airis/nextStep.js";
 import type { AppEnv } from "./context.js";
@@ -189,12 +189,13 @@ describe("the setting", () => {
 
   it("is audited settings.updated when changed, and turning it off stops the flag", async () => {
     await atStep2();
-    const put = (p: object) => app.inject({ method: "PUT", url: "/v1/settings", payload: p });
+    const rina = await bearerFor(app);
+    const put = (p: object) => app.inject({ method: "PUT", url: "/v1/settings", payload: p, headers: rina });
     expect(DisplaySettings.parse((await put({ nextStepCheck: false })).json()).nextStepCheck).toBe(false);
     const rows = audits("settings.updated");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ target: "nextStepCheck" });
-    expect(JSON.parse(rows[0].payload!)).toEqual({ from: true, to: false });
+    expect(JSON.parse(rows[0].payload!)).toEqual({ area: "display", before: { nextStepCheck: true }, after: { nextStepCheck: false } });
     await put({ nextStepCheck: false });
     expect(audits("settings.updated")).toHaveLength(1);
     expect((await send(NS.demoDraft)).message).not.toBeNull();
@@ -203,7 +204,7 @@ describe("the setting", () => {
 
   it("can be turned on over an off default", async () => {
     await atStep2({ NEXT_STEP_CHECK: "off" });
-    expect((await app.inject({ method: "PUT", url: "/v1/settings", payload: { nextStepCheck: true } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "PUT", url: "/v1/settings", payload: { nextStepCheck: true }, headers: await bearerFor(app) })).statusCode).toBe(200);
     expect((await send(NS.demoDraft)).nextStep).not.toBeNull();
   });
 });

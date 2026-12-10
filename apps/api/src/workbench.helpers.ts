@@ -2,7 +2,7 @@ import { afterEach, beforeEach } from "vitest";
 import { eq } from "drizzle-orm";
 import { AirisPanel, ChatDetail, Journey, type Event } from "@dairis/contracts";
 import { schema } from "@dairis/db";
-import { makeTestApp, PHONES, waPayload } from "./testing.js";
+import { bearerFor, makeTestApp, PHONES, waPayload } from "./testing.js";
 import type { App } from "./app.js";
 
 export { PHONES };
@@ -36,7 +36,8 @@ export function useWorkbenchApp() {
     get app() { return app; },
     get events() { return events; },
     post,
-    put: (url: string, payload?: unknown) => app.inject({ method: "PUT", url, payload: payload as object }),
+    /** Settings changes need settings.manage, so they are made as rina (the Team Lead). */
+    put: async (url: string, payload?: unknown) => app.inject({ method: "PUT", url, payload: payload as object, headers: await bearerFor(app) }),
     online: () => post("/v1/agents/chiew/status", { status: "available" }),
     say,
     act,

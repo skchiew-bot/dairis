@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WaBaseline, WaInterventionList, WaLlmCallList, WaOverview, WaReconciliation, WaRoi, WaServiceMessageList } from "@dairis/contracts";
 import { schema } from "@dairis/db";
-import { makeTestApp } from "../testing.js";
+import { bearerFor, makeTestApp } from "../testing.js";
 import { breakEvenVolume, metaSaving, toCsv } from "./cost.js";
 import type { App } from "../app.js";
 
@@ -85,7 +85,7 @@ describe("baseline (AU5)", () => {
     expect(a.method.phraseListsSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(a.figures).toHaveLength(4);
     expect(a.figures.find((f) => f.month === "2026-09")!.potentialSavingRm).toBe(0);
-    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { exceptions: [{ kind: "link", label: "Link", enabled: false, patterns: ["x"] }] } });
+    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { exceptions: [{ kind: "link", label: "Link", enabled: false, patterns: ["x"] }] }, headers: await bearerFor(app) });
     expect(WaBaseline.parse(await get("/v1/whatsapp-cost/baseline")).sha256).toBe(a.sha256);
   });
 
@@ -157,18 +157,18 @@ describe("ROI report", () => {
     const o = WaOverview.parse(await get("/v1/whatsapp-cost/overview"));
     expect(o.months[3].serviceMessages / (6 / 31)).toBeGreaterThan(r.breakEvenMessagesPerMonth!);
     // the figure follows the admin inputs
-    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { runningCostRmPerMonth: 300 } });
+    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { runningCostRmPerMonth: 300 }, headers: await bearerFor(app) });
     const higher = WaRoi.parse(await get("/v1/whatsapp-cost/roi"));
     expect(higher.breakEvenMessagesPerMonth!).toBeGreaterThan(r.breakEvenMessagesPerMonth!);
   });
 
   it("shows payback as not reached when the net per month is not positive, and follows the admin inputs", async () => {
-    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { runningCostRmPerMonth: 5000 } });
+    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { runningCostRmPerMonth: 5000 }, headers: await bearerFor(app) });
     const r = WaRoi.parse(await get("/v1/whatsapp-cost/roi"));
     expect(r.paybackMonths).toBeNull();
     expect(r.lines.find((l) => l.key === "payback")!.valueLabel).toBe("Not Reached");
     expect(r.lines.find((l) => l.key === "running_cost")!.value).toBeCloseTo(5000 * (1 + 6 / 31), 2);
-    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { devCostRm: 100, runningCostRmPerMonth: 0 } });
+    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { devCostRm: 100, runningCostRmPerMonth: 0 }, headers: await bearerFor(app) });
     const r2 = WaRoi.parse(await get("/v1/whatsapp-cost/roi"));
     expect(r2.lines.find((l) => l.key === "dev_cost")!.value).toBe(100);
     expect(r2.paybackMonths).toBeGreaterThan(0);

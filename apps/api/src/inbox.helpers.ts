@@ -2,7 +2,7 @@ import { afterEach, beforeEach } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { ChatDetail, ChatList, type Event } from "@dairis/contracts";
 import { schema } from "@dairis/db";
-import { makeTestApp, PHONES, waPayload } from "./testing.js";
+import { bearerFor, makeTestApp, PHONES, waPayload } from "./testing.js";
 import type { App } from "./app.js";
 import type { AppEnv } from "./context.js";
 
@@ -31,7 +31,8 @@ export function useInboxApp(env: AppEnv = {}) {
     get app() { return app; },
     get events() { return events; },
     post: (url: string, payload?: unknown, headers?: Record<string, string>) => app.inject({ method: "POST", url, payload: payload as object, headers }),
-    put: (url: string, payload?: unknown) => app.inject({ method: "PUT", url, payload: payload as object }),
+    /** Settings changes need settings.manage, so they are made as rina (the Team Lead). */
+    put: async (url: string, payload?: unknown) => app.inject({ method: "PUT", url, payload: payload as object, headers: await bearerFor(app) }),
     online: () => app.inject({ method: "POST", url: "/v1/agents/chiew/status", payload: { status: "available" } }),
     /** A customer message through the webhook (what the simulator does), then Airis finishes what it scheduled. */
     async say(phone: string, text: string) {
@@ -57,7 +58,7 @@ export function useInboxApp(env: AppEnv = {}) {
       const rows = app.ctx.db.select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.chatId, chatId)).orderBy(schema.messages.sentAt, sql`rowid`).all();
       rows.forEach((r, i) => app.ctx.db.update(schema.messages).set({ sentAt: at(startSec + i) }).where(eq(schema.messages.id, r.id)).run());
     },
-    setTiming: async (body: Record<string, unknown>) => (await app.inject({ method: "PUT", url: "/v1/settings/chat-timing", payload: body })).json(),
+    setTiming: async (body: Record<string, unknown>) => (await app.inject({ method: "PUT", url: "/v1/settings/chat-timing", payload: body, headers: await bearerFor(app) })).json(),
   };
   return h;
 }

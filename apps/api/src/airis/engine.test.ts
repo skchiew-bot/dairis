@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { AirisPanel, ChatActionResponse, ChatDetail, CloseChatResponse, DisplaySettings, Journey, RevealResponse, SendMessageResponse, type Event } from "@dairis/contracts";
 import { schema } from "@dairis/db";
-import { makeTestApp, PHONES, waPayload } from "../testing.js";
+import { bearerFor, makeTestApp, PHONES, waPayload } from "../testing.js";
 import type { App } from "../app.js";
 
 let app: App;
@@ -363,18 +363,22 @@ describe("concurrency", () => {
 });
 
 describe("settings", () => {
-  it("GET returns blinkEnabled true; PUT is audited as admin, or as the signed-in agent", async () => {
+  it("GET returns blinkEnabled true; PUT needs settings.manage and is audited as the signed-in Team Lead", async () => {
     expect(DisplaySettings.parse((await app.inject("/v1/settings")).json())).toEqual({ blinkEnabled: true, apiActivityVisible: false, turnArrowsAnimated: true, nextStepCheck: false });
-    let r = await app.inject({ method: "PUT", url: "/v1/settings", payload: { blinkEnabled: false } });
+    expect((await app.inject({ method: "PUT", url: "/v1/settings", payload: { blinkEnabled: false } })).statusCode).toBe(401);
+    const chiew = await bearerFor(app, "chiew");
+    expect((await app.inject({ method: "PUT", url: "/v1/settings", payload: { blinkEnabled: false }, headers: chiew })).statusCode).toBe(403);
+    expect(audits("settings.updated")).toHaveLength(0);
+    const rina = await bearerFor(app);
+    let r = await app.inject({ method: "PUT", url: "/v1/settings", payload: { blinkEnabled: false }, headers: rina });
     expect(DisplaySettings.parse(r.json())).toEqual({ blinkEnabled: false, apiActivityVisible: false, turnArrowsAnimated: true, nextStepCheck: false });
     expect(DisplaySettings.parse((await app.inject("/v1/settings")).json()).blinkEnabled).toBe(false);
-    expect(audits("settings.updated")[0]).toMatchObject({ actor: "admin" });
-    const s = (await post("/v1/auth/demo", { mode: "simulator" })).json() as { token: string };
-    r = await app.inject({ method: "PUT", url: "/v1/settings", payload: { blinkEnabled: true }, headers: { authorization: `Bearer ${s.token}` } });
+    expect(audits("settings.updated")[0]).toMatchObject({ actor: "rina" });
+    r = await app.inject({ method: "PUT", url: "/v1/settings", payload: { blinkEnabled: true }, headers: rina });
     expect(r.statusCode).toBe(200);
-    expect(audits("settings.updated")[1]).toMatchObject({ actor: "chiew" });
-    expect(JSON.parse(audits("settings.updated")[1].payload!)).toEqual({ from: false, to: true });
-    expect((await app.inject({ method: "PUT", url: "/v1/settings", payload: { blinkEnabled: "yes" } })).statusCode).toBe(400);
+    expect(audits("settings.updated")[1]).toMatchObject({ actor: "rina" });
+    expect(JSON.parse(audits("settings.updated")[1].payload!)).toEqual({ area: "display", before: { blinkEnabled: false }, after: { blinkEnabled: true } });
+    expect((await app.inject({ method: "PUT", url: "/v1/settings", payload: { blinkEnabled: "yes" }, headers: rina })).statusCode).toBe(400);
   });
 });
 

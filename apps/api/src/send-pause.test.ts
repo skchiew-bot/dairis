@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { ChatDetail, ChatList, ChatTimingSettings, SendMessageResponse, SendPausedError } from "@dairis/contracts";
 import { schema } from "@dairis/db";
-import { makeTestApp, PHONES, waPayload } from "./testing.js";
+import { bearerFor, makeTestApp, PHONES, waPayload } from "./testing.js";
 import { tick } from "./chats/scheduler.js";
 import { getChatDetail } from "./chats/views.js";
 import { sendPausedUntil } from "./chats/sendPause.js";
@@ -32,7 +32,8 @@ async function boot(env: AppEnv = {}, pauseSec: number | null = 30) {
 afterEach(async () => { await app?.close(); app = undefined as unknown as App; });
 
 const post = (url: string, payload?: unknown) => app.inject({ method: "POST", url, payload: payload as object });
-const put = (payload: unknown) => app.inject({ method: "PUT", url: "/v1/settings/chat-timing", payload: payload as object });
+/** Settings changes need settings.manage: made as rina, the Team Lead. */
+const put = async (payload: unknown, url = "/v1/settings/chat-timing") => app.inject({ method: "PUT", url, payload: payload as object, headers: await bearerFor(app) });
 const say = async (phone: string, text: string) => {
   await post("/v1/channels/whatsapp/webhook", waPayload(phone, text, `sp-${++n}`));
   await app.ctx.engine.settled();
@@ -129,10 +130,10 @@ describe("sends that deliver nothing start no pause", () => {
     expect((await engineSend("Hi Nadia!", 0)).consolidation).toMatchObject({ status: "greeting_warning" });
     expect(pausedAt(1)).toBeNull();
     await put({ sendPauseSec: 30 });
-    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { greetingMode: "block" } });
+    await put({ greetingMode: "block" }, "/v1/settings/reply-consolidation");
     expect((await engineSend("Hi Nadia!", 2)).consolidation).toMatchObject({ status: "greeting_blocked" });
     expect(pausedAt(3)).toBeNull();
-    await app.inject({ method: "PUT", url: "/v1/settings/reply-consolidation", payload: { greetingMode: "warn" } });
+    await put({ greetingMode: "warn" }, "/v1/settings/reply-consolidation");
     const blocked = await engineSend("I guarantee you won't pay anything extra", 4);
     expect(blocked.check.result).toBe("blocked");
     expect(blocked.message).toBeNull();
@@ -206,7 +207,8 @@ describe("the setting", () => {
     expect(audits("settings.updated").filter((a) => a.target === "chatTiming.sendPauseSec")).toHaveLength(0);
     for (const ok of [120, 0, 30]) expect((await put({ sendPauseSec: ok })).json().sendPauseSec).toBe(ok);
     const rows = audits("settings.updated").filter((a) => a.target === "chatTiming.sendPauseSec").map((a) => JSON.parse(a.payload as string));
-    expect(rows).toEqual([{ from: 0, to: 120 }, { from: 120, to: 0 }, { from: 0, to: 30 }]);
+    const change = (from: number, to: number) => ({ area: "chat-timing", before: { sendPauseSec: from }, after: { sendPauseSec: to } });
+    expect(rows).toEqual([change(0, 120), change(120, 0), change(0, 30)]);
     // The same value again is not a change.
     await put({ sendPauseSec: 30 });
     expect(audits("settings.updated").filter((a) => a.target === "chatTiming.sendPauseSec")).toHaveLength(3);

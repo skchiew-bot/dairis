@@ -17,7 +17,7 @@ describe("display settings", () => {
     const rows = audits("settings.updated");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ target: "turnArrowsAnimated" });
-    expect(JSON.parse(rows[0].payload!)).toEqual({ from: true, to: false });
+    expect(JSON.parse(rows[0].payload!)).toEqual({ area: "display", before: { turnArrowsAnimated: true }, after: { turnArrowsAnimated: false } });
     await put("/v1/settings", { turnArrowsAnimated: false }); // no change: no row
     expect(audits("settings.updated")).toHaveLength(1);
   });
@@ -28,7 +28,7 @@ describe("display settings", () => {
     let rows = audits("settings.updated");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ target: "apiActivityVisible" });
-    expect(JSON.parse(rows[0].payload!)).toEqual({ from: false, to: true });
+    expect(JSON.parse(rows[0].payload!)).toEqual({ area: "display", before: { apiActivityVisible: false }, after: { apiActivityVisible: true } });
 
     const both = DisplaySettings.parse((await put("/v1/settings", { blinkEnabled: false, apiActivityVisible: false })).json());
     expect(both).toEqual({ blinkEnabled: false, apiActivityVisible: false, turnArrowsAnimated: true, nextStepCheck: false });

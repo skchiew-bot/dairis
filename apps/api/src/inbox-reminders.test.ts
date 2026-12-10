@@ -354,17 +354,19 @@ describe("GET and PUT /v1/settings/chat-timing", () => {
     await h.put("/v1/settings/chat-timing", { reminderCount: 3, agentWaitAlertMin: 1, demoSpeed: true });
     const rows = h.audits("settings.updated");
     expect(rows.map((a) => a.target).sort()).toEqual(["chatTiming.agentWaitAlertMin", "chatTiming.reminderCount"]);
-    expect(JSON.parse(rows.find((a) => a.target === "chatTiming.reminderCount")!.payload!)).toEqual({ from: 2, to: 3 });
+    expect(JSON.parse(rows.find((a) => a.target === "chatTiming.reminderCount")!.payload!)).toEqual({ area: "chat-timing", before: { reminderCount: 2 }, after: { reminderCount: 3 } });
     await h.put("/v1/settings/chat-timing", { reminderCount: 3 });
     expect(h.audits("settings.updated")).toHaveLength(2);
   });
 
-  it("uses the same actor rule as /v1/settings: the signed-in agent, else admin", async () => {
-    await h.put("/v1/settings/chat-timing", { reminderCount: 1 });
-    expect(h.audits("settings.updated")[0].actor).toBe("admin");
+  it("needs settings.manage, as every settings change does: 401 signed out, 403 for an agent, and the Team Lead is the actor", async () => {
+    expect((await h.app.inject({ method: "PUT", url: "/v1/settings/chat-timing", payload: { reminderCount: 1 } })).statusCode).toBe(401);
     const { token } = (await h.post("/v1/auth/demo", { mode: "simulator", agentId: "chiew" })).json();
-    await h.app.inject({ method: "PUT", url: "/v1/settings/chat-timing", payload: { reminderCount: 2 }, headers: { authorization: `Bearer ${token}` } });
-    expect(h.audits("settings.updated").at(-1)!.actor).toBe("chiew");
+    const refused = await h.app.inject({ method: "PUT", url: "/v1/settings/chat-timing", payload: { reminderCount: 1 }, headers: { authorization: `Bearer ${token}` } });
+    expect(refused.statusCode).toBe(403);
+    expect(h.audits("settings.updated")).toHaveLength(0);
+    await h.put("/v1/settings/chat-timing", { reminderCount: 1 });
+    expect(h.audits("settings.updated").at(-1)!.actor).toBe("rina");
   });
 });
 

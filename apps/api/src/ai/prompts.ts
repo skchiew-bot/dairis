@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AirisTask } from "./types.js";
 
 /** Every real-provider task is one of these: the Airis tasks plus play_customer (free-text mode). */
@@ -84,6 +85,25 @@ export function systemPromptFor(task: PromptTask, input?: unknown): string {
   if ((input as { world?: unknown } | null)?.world !== "ewallet") return SYSTEM_PROMPTS[task];
   return SYSTEM_PROMPTS[task].replace(COMMON, EWALLET_COMMON).replaceAll("Kirana Mobile", "Sutera Pay").replaceAll("roaming_activation", "raise_wallet_limit") + (EWALLET_EXTRA[task] ?? "");
 }
+
+// ---- Prompt versions (docs/behavioral-intelligence.md section 10) ----
+
+const versions = new Map<string, string>();
+
+/**
+ * The version of the prompt a task runs with: the first 10 hex characters of the SHA-256 of its system prompt text.
+ * Any edit to a prompt gives a new version; e-wallet chats have their own prompt text and so their own version.
+ * Recorded in ai_usage.prompt_version and the ai.call audit payload.
+ */
+export function promptVersion(task: PromptTask, input?: unknown): string {
+  const text = systemPromptFor(task, input);
+  let v = versions.get(text);
+  if (!v) versions.set(text, (v = createHash("sha256").update(text).digest("hex").slice(0, 10)));
+  return v;
+}
+
+/** The Mock provider answers from scripts, not from the prompt, so its version says so: mock-<the same hash>. */
+export const mockPromptVersion = (task: PromptTask, input?: unknown) => `mock-${promptVersion(task, input)}`;
 
 // ---- JSON schemas (the envelope the model fills: {output, confidence}) ----
 // Hand-written so the adapters need no schema library. Every property is required and every object closed,
