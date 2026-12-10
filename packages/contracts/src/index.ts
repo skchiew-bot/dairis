@@ -2110,3 +2110,31 @@ export const WebFormSubmission = z
     if (problem) ctx.addIssue({ code: "custom", path: ["replyAddress"], message: problem });
   });
 export type WebFormSubmission = z.infer<typeof WebFormSubmission>;
+
+// ---------- customer verification rules (docs/channels.md) ----------
+/** Where the reference value to compare against comes from. "agent" means the agent checks by hand in the console. */
+export const VerificationSource = z.enum(["api", "rpa", "agent"]);
+export type VerificationSource = z.infer<typeof VerificationSource>;
+/**
+ * How a customer's answer is compared with the reference value. Every part is the client's choice, per flow.
+ * mode full: the whole value. first or last: only that many characters at the start or end (for example last 4 of an ID,
+ * first 6 of a card), and count says how many. The API or RPA result is cut to the same part before comparing.
+ */
+export const VerificationMatch = z
+  .object({
+    mode: z.enum(["full", "first", "last"]),
+    count: z.number().int().min(1).max(40).optional(),
+    /** true: capital and small letters must match exactly. */
+    caseSensitive: z.boolean(),
+    /** require: symbols such as ' - / . @ must be typed as stored. ignore: they are dropped from both sides before comparing. */
+    symbols: z.enum(["require", "ignore"]),
+    /** require: spaces count. ignore: they are dropped from both sides. */
+    spaces: z.enum(["require", "ignore"]),
+    /** ignore: letters with accents match their plain letters. */
+    accents: z.enum(["require", "ignore"]),
+  })
+  .superRefine((m, ctx) => {
+    if (m.mode !== "full" && m.count === undefined) ctx.addIssue({ code: "custom", path: ["count"], message: "Say how many characters to compare" });
+    if (m.mode === "full" && m.count !== undefined) ctx.addIssue({ code: "custom", path: ["count"], message: "A full match takes no count" });
+  });
+export type VerificationMatch = z.infer<typeof VerificationMatch>;

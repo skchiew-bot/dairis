@@ -461,3 +461,20 @@ describe("channel accounts and the common inbound message", () => {
     expect(m.sender.name).toBeUndefined();
   });
 });
+
+describe("verification match rules", () => {
+  const base = { caseSensitive: false, symbols: "ignore", spaces: "ignore", accents: "ignore" };
+  it("accepts a full match and a first or last match with a count", () => {
+    expect(c.VerificationMatch.safeParse({ ...base, mode: "full" }).success).toBe(true);
+    expect(c.VerificationMatch.safeParse({ ...base, mode: "last", count: 4 }).success).toBe(true);
+    expect(c.VerificationMatch.safeParse({ ...base, mode: "first", count: 6, caseSensitive: true, symbols: "require" }).success).toBe(true);
+  });
+  it("needs a count for first and last, and none for full", () => {
+    expect(c.VerificationMatch.safeParse({ ...base, mode: "last" }).success).toBe(false);
+    expect(c.VerificationMatch.safeParse({ ...base, mode: "first", count: 0 }).success).toBe(false);
+    expect(c.VerificationMatch.safeParse({ ...base, mode: "full", count: 4 }).success).toBe(false);
+  });
+  it("lists the places a reference value can come from", () => {
+    expect(c.VerificationSource.options).toEqual(["api", "rpa", "agent"]);
+  });
+});

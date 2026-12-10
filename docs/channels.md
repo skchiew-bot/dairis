@@ -37,6 +37,14 @@ Started 11 Dec 2026 on branch `platform/channels`. The APICTA demo on `main` is 
   - **Experience is tracked next to savings,** so a saving that hurt the customer is visible (message length, repeat questions, drop-off).
   - **Reports** show raised, accepted and declined counts, messages prevented, cost saved, and the experience figures, by period, flow, channel account and provider, with a list of the recommendations behind each number.
 
+- **Customer verification is the client's choice, per flow** (design notes; the research behind it is still running).
+  - **Who does it:** the flow does it automatically, or the agent does it by hand in the console. A flow that sends an OTP costs money, so the client opts in or skips it for each flow.
+  - **What the client misses by skipping:** the observatory tracks manual versus automated verification (handling time, cost, risk, outcomes), so the client can see whether automation would pay off over time.
+  - **Where the answer is checked:** against the client's own system through an API, or through RPA where there is no API, using the client's business rules.
+  - **How much is compared** (`VerificationMatch`): the full value, only the first N characters, or only the last N (for example the last 4 of an ID or the first 6 of a card). The client sets N. The API or RPA result is cut to the same part before comparing, and the full value is never shown to the customer or stored in the chat.
+  - **How strictly:** capital and small letters must match or not; symbols such as `'`, `-` and `/` must be typed as stored or are ignored; spaces count or are ignored; accents match plain letters or not. Names with symbols are the reason these are separate settings.
+  - **Records:** every verification is audited with the method, the rule used and the result, and the verified flag is passed on to later flows.
+
 ## Found in the current webhook
 
 `POST /v1/channels/whatsapp/webhook` answers 404 for any number that is not already a customer. A real channel must find or create the customer from the sender. This is the first behaviour to change.
