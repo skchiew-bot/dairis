@@ -185,6 +185,11 @@ test("Live: a Sutera Pay answer is articulated into Bahasa Malaysia and sent wit
   await action(live, "Use This Version").click();
   await expect(composer(live)).toHaveValue(bm);
   await action(live, "Send").click();
+  // The answer is the first Sutera Pay article's, and the AI customer's case is picked at random: when it is another case,
+  // Airis rightly warns (a figure not in this case's facts). The agent sends anyway, which is recorded as their decision.
+  const anyway = live.getByRole("button", { name: "Send Anyway", exact: true });
+  await expect(thread(live).getByText(bm).or(anyway)).toBeVisible({ timeout: T });
+  if (await anyway.isVisible()) await anyway.click();
   await expect(thread(live).getByText(bm)).toBeVisible({ timeout: T });
   await expect(thread(live).getByText(/Adjusted by Articulator AI/)).toBeVisible({ timeout: T });
   await scrollThread(live);

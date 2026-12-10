@@ -109,7 +109,7 @@ export function struggleSignals(f: StruggleFacts, cfg: StruggleConfig): Struggle
   if (f.internalWaitSec !== null && f.internalWaitSec >= t.internalWaitSec) add("internal_dependency", fillActivity(sg.internal_dependency.evidence, { duration: clockDuration(f.internalWaitSec) }));
   const juggling = [
     f.recentSwitches >= t.switches ? fillActivity(sg.juggling.evidenceParts.switches, { count: f.recentSwitches, window: spanLabel(t.switchWindowSec) }) : null,
-    f.slotsFullAllWaiting ? sg.juggling.evidenceParts.slotsFull : null,
+    f.slotsFullAllWaiting ? fillActivity(sg.juggling.evidenceParts.slotsFull, { duration: spanLabel(t.slotsFullWaitSec) }) : null,
   ].filter((x): x is string => x !== null);
   if (juggling.length) add("juggling", juggling.join(" "));
   // Rule version 2.

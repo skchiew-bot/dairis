@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ChatMessage, OptimizationAdvice, ResponseValidation, SendMessageResponse, VALIDATION_DEFAULTS, type ValidationCriterion } from "@dairis/contracts";
-import { adviceView, awaitsDecision, guardReducer, NO_GUARDS, pauseOverrideBody, secondsTo, sendExtrasFor, sendOutcome, showsOwnCard, validationView, visibleGuards, type Guards } from "./sendFlow";
+import { adviceView, alsoFlaggedLine, awaitsDecision, guardReducer, NO_GUARDS, pauseOverrideBody, secondsTo, sendExtrasFor, sendOutcome, showsOwnCard, validationView, visibleGuards, type Guards } from "./sendFlow";
 
 const NOW = Date.parse("2026-12-10T02:00:00.000Z");
 const later = (sec: number) => new Date(NOW + sec * 1000).toISOString();
@@ -75,6 +75,11 @@ describe("the validation panel", () => {
     expect(v.notAssessed).toEqual([{ label: "Relevance", note: "Needs a model" }, { label: "Accuracy", note: "Needs a model" }]);
     expect(v.caption).toBe("Checked by Airis · 7 Criteria · Mock provider");
     expect(v.flagged).toEqual([]);
+  });
+  it("when the Message Blocked strip shows, the other flags fold into one line instead of a second card", () => {
+    const v = validationView(validation({ unauthorized_commitment: { outcome: "flag" }, relevance: { outcome: "flag" }, completeness: { outcome: "flag" } }, "block"));
+    expect(alsoFlaggedLine(v)).toBe("Also flagged by Airis: Relevance (Warning) · Completeness (Guidance)");
+    expect(alsoFlaggedLine(validationView(validation({ unauthorized_commitment: { outcome: "flag" } }, "block")))).toBeNull();
   });
   it("hides a criterion the administrator switched off, even when flagged", () => {
     const v = validationView(validation({ redundancy: { outcome: "flag", action: "off" } }, "pass"));

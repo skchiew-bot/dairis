@@ -13,7 +13,7 @@ describe("agent-activity.yaml", () => {
     expect(a.tracking).toMatchObject({ activeWindowSec: 15, staleAfterSec: 75, maxSignalAgeSec: 600 });
     expect(a.struggle.ruleVersion).toBe(2);
     expect(a.struggle.thresholds).toEqual({
-      returnsWithoutReply: 3, inactiveFocusSec: 120, composeSec: 180, blockedDrafts: 2, inquiries: 2, customerMessages: 12, internalWaitSec: 300, switches: 8, switchWindowSec: 600,
+      returnsWithoutReply: 3, inactiveFocusSec: 120, composeSec: 180, blockedDrafts: 2, inquiries: 2, customerMessages: 12, internalWaitSec: 300, switches: 8, switchWindowSec: 600, slotsFullWaitSec: 120,
       // docs/behavioral-intelligence.md 5.8
       focusMultiple: 1.5, focusComparables: 3, unresolvedQuestions: 2, unresolvedQuestionAgeSec: 180, knowledgeFlags: 2, articulations: 2, moodSteps: 2, moodReadings: 3,
     });

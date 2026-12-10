@@ -51,7 +51,7 @@ export function ScreenHeader({ children }: { children?: ReactNode }) {
           const on = n.to === "/gold-cases" ? path.startsWith("/gold-cases") : path === n.to;
           return (
             <Link key={n.to} to={n.to} aria-current={on ? "page" : undefined} className="nav-pill"
-              style={{ fontWeight: 700, fontSize: 14, minHeight: 40, display: "inline-flex", alignItems: "center", textDecoration: "none", borderRadius: 999, boxSizing: "border-box", background: on ? "var(--purple)" : "transparent", color: on ? "#fff" : "#E4E0FA" }}>
+              style={{ fontWeight: 700, minHeight: 40, display: "inline-flex", alignItems: "center", textDecoration: "none", borderRadius: 999, boxSizing: "border-box", background: on ? "var(--purple)" : "transparent", color: on ? "#fff" : "#E4E0FA" }}>
               {n.icon}{n.label}
             </Link>
           );

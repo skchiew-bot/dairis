@@ -70,7 +70,7 @@ describe("struggle signals", () => {
     expect(by.critical_wait.evidence).toBe("The customer has waited 5:10 for a reply.");
     expect(by.negative_mood.evidence).toBe("The customer seems frustrated.");
     expect(by.complex_case.evidence).toBe("The case was reopened. The customer has sent 12 messages.");
-    expect(by.juggling.evidence).toBe("9 chat switches in the last 10 minutes. Every slot is busy and every customer is waiting on a reply.");
+    expect(by.juggling.evidence).toBe("9 chat switches in the last 10 minutes. Every slot is busy and every customer has waited 2 minutes or more for a reply.");
     expect(by.long_inactive_focus).toMatchObject({ kind: "time", label: "Long Inactive Focus" });
     for (const s of r.signals) expect(s.evidence).not.toMatch(/\{/);
   });

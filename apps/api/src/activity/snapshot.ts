@@ -376,7 +376,11 @@ export function struggleFacts(snap: Snapshot, chat: ChatRow): StruggleFacts {
     customerMessages: msgs.filter((m) => m.sender === "customer").length,
     internalWaitSec: wait.waitingOn === "internal" && wait.setAt ? Math.max(0, Math.round((snap.nowMs - Date.parse(wait.setAt)) / 1000)) : null,
     recentSwitches: mine.filter((x) => x.endReason === "switched" && x.endMs > snap.nowMs - windowMs && x.endMs <= snap.nowMs).length,
-    slotsFullAllWaiting: max > 0 && slots.length >= max && slots.every((c) => snap.waits.get(c.id)?.waitingOn === "agent"),
+    // Sustained overload, not the moment the slots fill: every customer in the slots has waited on the agent at least slotsFullWaitSec.
+    slotsFullAllWaiting: max > 0 && slots.length >= max && slots.every((c) => {
+      const w = snap.waits.get(c.id);
+      return w?.waitingOn === "agent" && !!w.waitingSince && snap.nowMs - Date.parse(w.waitingSince) >= snap.cfg.struggle.thresholds.slotsFullWaitSec * 1000;
+    }),
     verificationOpen: state.verifyRequested && !chat.verified,
     heldReply: !!state.hold,
     focusSec,

@@ -199,23 +199,24 @@ describe("proactive assistance (docs/behavioral-intelligence.md 5.8)", () => {
 
   it("watch with unresolved questions offers too; back to none clears the offer (its feedback is then 409); the next rise makes a new offer", async () => {
     await nadia();
-    // A second question, and every one of Chiew's slots busy with a customer waiting on her (juggling): watch.
+    // A second question, and every one of Chiew's slots busy with a customer waiting on her for over 2 minutes (juggling): watch.
+    const later = new Date(Date.now() + 130_000);
     g.app.ctx.db.insert(schema.messages).values({ id: "pa-q2", chatId: ID, sender: "customer", text: "Can you add it for me?", tag: null, checkResult: null, sentAt: new Date().toISOString() }).run();
     const slots = (max: number) => g.app.ctx.db.update(schema.agents).set({ maxSlots: max }).where(eq(schema.agents.id, "chiew")).run();
     slots(1);
-    expect(await assessStruggleChanges(g.app.ctx)).toBe(1);
+    expect(await assessStruggleChanges(g.app.ctx, later)).toBe(1);
     expect(stateOf(chatRow()).struggle?.level).toBe("watch");
     const first = (await detail()).assist!;
     expect(first.why).toBe(g.app.ctx.scenarios.agentActivity.struggle.assist.why.unresolved_questions);
     expect(JSON.parse(offered()[0].payload!)).toMatchObject({ level: "watch", trigger: "unresolved_questions" });
     slots(3);
-    expect(await assessStruggleChanges(g.app.ctx)).toBe(1);
+    expect(await assessStruggleChanges(g.app.ctx, later)).toBe(1);
     expect(stateOf(chatRow()).struggle?.level ?? "none").toBe("none");
     expect((await detail()).assist).toBeNull();
     expect(stateOf(chatRow()).assist).toBeNull();
     expect((await feedback({ offerId: first.offerId, action: "dismissed" })).statusCode).toBe(409);
     slots(1);
-    await assessStruggleChanges(g.app.ctx);
+    await assessStruggleChanges(g.app.ctx, later);
     const second = (await detail()).assist!.offerId;
     expect(second).not.toBe(first.offerId);
     expect(offered().map((a) => a.id)).toEqual([first.offerId, second]);

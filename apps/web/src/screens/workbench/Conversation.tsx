@@ -5,7 +5,7 @@ import type { AirisPanel, ArticulatedSend, HeldReply } from "@dairis/contracts";
 import type { ChatDetailT, ChatMessageT, CloseReason, FieldName, InquiryT, NextStepDetailsT, NextStepFlagT } from "../../api/types";
 import { useReducer } from "react";
 import { AdviceCard, BurstNote, CooldownOverride, GuardCaption, ValidationPanel } from "./ComposerGuards";
-import { adviceView, awaitsDecision, guardReducer, NO_GUARDS, pauseOverrideBody, sendExtrasFor, validationView, visibleGuards, type SendExtras, type SendOutcome } from "./sendFlow";
+import { adviceView, alsoFlaggedLine, awaitsDecision, guardReducer, NO_GUARDS, pauseOverrideBody, sendExtrasFor, validationView, visibleGuards, type SendExtras, type SendOutcome } from "./sendFlow";
 import { getNextStepDetails } from "../../api/client";
 import { AuditTrail } from "./AuditTrail";
 import { Avatar, Button, StatusPill } from "../../ui";
@@ -355,6 +355,8 @@ export function Conversation(props: {
       ? { original: d.draft.checkedText ?? p.block.original, reason: d.draft.blocked.reason, rewrite: d.draft.blocked.rewrite ?? p.block.rewrite }
       : p.block
     : null;
+  /** A hard stop shows in the Message Blocked alert; the other criteria the same check flagged become one line inside it. */
+  const alsoFlagged = shown && g.validation ? alsoFlaggedLine(validationView(g.validation.v)) : null;
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, background: "var(--surface-convo)" }}>
@@ -382,7 +384,9 @@ export function Conversation(props: {
         </span>
       </div>
       <InquiryBar inquiries={detail.inquiries} active={detail.activeInquiry} canAdd={!closed && !waiting} onSelect={onSelectInquiry} onAdd={onAddInquiry} />
-      <div style={{ flex: "none" }}>
+      {/* When the reply area is tall (a Message Blocked strip) on a short screen, the open details give up height and scroll inside,
+          so the reply box and Send stay on screen and the page never scrolls. 56 px keeps the Customer Details header showing. */}
+      <div data-details-wrap style={{ flex: "0 1 auto", minHeight: 56, overflowY: "auto" }}>
         <CustomerDetails key={detail.id} detail={detail} panel={p} revealed={revealed} note={revealNote} onReveal={onReveal} />
       </div>
       <div ref={scroller} onScroll={onThreadScroll} className="wb-col" aria-live="polite" tabIndex={0} aria-label="Conversation" style={{ flex: "1 1 0", minHeight: 56, padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
@@ -405,6 +409,7 @@ export function Conversation(props: {
               </div>
               <Button disabled={busy || checking} onClick={() => void d.applyRewrite(shown.rewrite)} style={{ alignSelf: "center", borderRadius: 999, padding: "0 20px" }}>Use Rewrite</Button>
             </div>
+            {alsoFlagged && <span data-also-flagged style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>{alsoFlagged}</span>}
           </div>
         )}
         {d.view === "applied" && (
@@ -520,7 +525,7 @@ export function Conversation(props: {
             onSendRecommended={(t) => { const id = g.advice!.a.adviceId; d.fill(t); void submit(false, false, { text: t, extras: { advice: { adviceId: id, choice: "recommended" } } }); }}
             onSendAsWritten={() => void submit(false, false, { extras: { advice: { adviceId: g.advice!.a.adviceId, choice: "original" } } })} />
         )}
-        {canType && g.validation && (
+        {canType && g.validation && !shown && (
           <ValidationPanel view={validationView(g.validation.v)} sent={g.validation.sent} busy={busy || checking} locked={locked} blockShownAbove={!!shown}
             onAcknowledge={() => void submit(false, false, { extras: { acknowledgeWarnings: true } })}
             onUseRewrite={(t) => { dispatchGuards({ type: "approveRewrite", text: t }); void d.applyRewrite(t); composerRef.current?.focus(); }}
@@ -534,7 +539,8 @@ export function Conversation(props: {
           style={{ minHeight: 62, boxSizing: "border-box", border: "1.5px solid var(--ink)", borderRadius: 9, padding: "9px 12px", color: "var(--ink)", fontFamily: "inherit", fontSize: 15, resize: "none", background: canType ? "#fff" : "var(--grey-100)" }} />
         {/* The Waiting toggle and Send stay together on one line; when the row is short of room, the other buttons wrap above them. */}
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
-          <span style={{ flex: "1 1 180px", minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+          {/* 120 px to start: Articulate, the Waiting control and Send (about 465 px) then fit beside it at 1366 px wide. */}
+          <span style={{ flex: "1 1 120px", minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
             <span style={{ fontSize: 13, color: actionNote ? "var(--status-watch-ink)" : "var(--ink-muted)" }}>
               {actionNote ?? (panel.state === "unavailable" ? "Not available yet" : "")}
             </span>

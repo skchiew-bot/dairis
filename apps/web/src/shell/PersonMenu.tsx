@@ -60,13 +60,13 @@ export function PersonMenu() {
       <button type="button" aria-haspopup="true" aria-expanded={open} aria-label={`Signed in as ${session.agentName}, ${role}. Switch Demo User`} onClick={() => setOpen(!open)}
         style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 600, color: "var(--on-chrome)", background: open ? "var(--chrome-3)" : "var(--chrome-2)", border: "1px solid var(--chrome-line)", borderRadius: 999, padding: "3px 12px 3px 4px", whiteSpace: "nowrap", minHeight: 44 }}>
         <span aria-hidden="true" style={{ width: 30, height: 30, borderRadius: "50%", background: "var(--purple)", color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 12 }}>{initialsOf(session.agentName)}</span>
-        <span data-testid="person-chip">{session.agentName} · {session.team ?? role}</span>
+        <span data-testid="person-chip">{session.agentName}<span className="person-team"> · {session.team ?? role}</span></span>
         <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
       </button>
       {open && (
         <div role="menu" aria-label="Switch Demo User" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 30, width: 300, background: "#fff", border: "1px solid var(--line)", borderRadius: 12, padding: 12, boxShadow: "0 12px 32px rgba(32,20,90,0.18)", display: "flex", flexDirection: "column", gap: 4, color: "var(--ink)" }}>
           <strong style={{ fontSize: 15, padding: "2px 6px" }}>Switch Demo User</strong>
-          <span style={{ fontSize: 13, padding: "0 6px" }}>Signed in as {session.agentName} · {role}</span>
+          <span style={{ fontSize: 13, padding: "0 6px" }}>Signed in as {session.agentName} · {role}{session.team ? ` · ${session.team}` : ""}</span>
           <span style={{ fontSize: 13, color: "var(--ink-muted)", padding: "0 6px 6px" }}>Sign in again as another fictional person</span>
           {!users && !error && <span role="status" style={{ padding: 6, fontSize: 14 }}>Loading people…</span>}
           {users?.map((u) => {

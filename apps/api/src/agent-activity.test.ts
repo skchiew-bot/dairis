@@ -220,6 +220,19 @@ describe("struggle level changes", () => {
     expect(audits("airis.struggle_changed")).toHaveLength(1);
   });
 
+  it("full slots count as juggling only once every customer in them has waited 2 minutes, never the moment they arrive together", async () => {
+    db().update(schema.agents).set({ maxSlots: 3 }).where(eq(schema.agents.id, "chiew")).run();
+    for (const [id, cus] of [["S-1", "cus-nadia"], ["S-2", "cus-mei"], ["S-3", "cus-jason"]] as const) {
+      mkChat(id, cus, { emotion: "Frustrated" });
+      msg(id, "customer", at(0));
+    }
+    const codes = (sec: number) => getChatDetail(app.ctx, "S-1", when(sec))!.struggle!.signals.map((x) => x.code);
+    expect(codes(10)).not.toContain("juggling");
+    expect(getChatDetail(app.ctx, "S-1", when(10))!.struggle!.level).toBe("none");
+    expect(codes(130)).toContain("juggling");
+    expect(getChatDetail(app.ctx, "S-1", when(130))!.struggle!.signals.find((x) => x.code === "juggling")!.evidence).toBe("Every slot is busy and every customer has waited 2 minutes or more for a reply.");
+  });
+
   it("ChatDetail.struggle is null for a queued or ended chat, and level none for a calm open chat", async () => {
     mkChat("Q-1", "cus-mei", { agentId: null, section: "warm" });
     mkChat("E-1", "cus-jason", { section: "ended" });

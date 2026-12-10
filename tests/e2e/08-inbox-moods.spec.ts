@@ -150,11 +150,16 @@ test("Order and layout: no filter buttons, overdue chats lead, then the fastest 
 
   // Order: the DOM follows the API. Waiting on Agent: critical, then overdue (longest waiting first), then ok by fastest reply (none last).
   const domIds = await page.locator("[data-chat-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-chat-id")));
-  const waitingAgent = list.filter((c) => c.waitingOn === "agent");
   const rank = (c: Summary) => (c.waitLevel === "critical" ? 0 : c.waitLevel === "overdue" ? 1 : 2);
-  const byRule = [...waitingAgent].sort((a, b) => rank(a) - rank(b) || (rank(a) < 2 ? Date.parse(a.waitingSince ?? "") - Date.parse(b.waitingSince ?? "") : (a.customerReplySec ?? Infinity) - (b.customerReplySec ?? Infinity) || Date.parse(b.lastCustomerAt ?? "") - Date.parse(a.lastCustomerAt ?? ""))).map((c) => c.id);
-  expect(waitingAgent.map((c) => c.id), "API order: overdue first, then fastest repliers").toEqual(byRule);
-  expect(domIds.filter((id) => byRule.includes(id!)), "inbox order follows the API").toEqual(byRule);
+  const byRuleOf = (waiting: Summary[]) => [...waiting].sort((a, b) => rank(a) - rank(b) || (rank(a) < 2 ? Date.parse(a.waitingSince ?? "") - Date.parse(b.waitingSince ?? "") : (a.customerReplySec ?? Infinity) - (b.customerReplySec ?? Infinity) || Date.parse(b.lastCustomerAt ?? "") - Date.parse(a.lastCustomerAt ?? ""))).map((c) => c.id);
+  const waitingAgent = list.filter((c) => c.waitingOn === "agent");
+  expect(waitingAgent.map((c) => c.id), "API order: overdue first, then fastest repliers").toEqual(byRuleOf(waitingAgent));
+  // The list is live: a chat can turn overdue, or a customer answer, between two reads. Read the API and the inbox together until they agree.
+  await expect.poll(async () => {
+    const api = (await chats()).filter((c) => c.waitingOn === "agent").map((c) => c.id);
+    const dom = (await page.locator("[data-chat-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-chat-id")))).filter((id) => api.includes(id!));
+    return dom.join(" ") === api.join(" ");
+  }, { timeout: T, message: "inbox order follows the API" }).toBe(true);
   await expect(inbox().locator("[data-reply-speed]").first(), "a row shows the reply speed after the name").toHaveText(/^\((\d+:\d\d|\d+ h( \d+ min)?)\)/, { timeout: T });
   await expect(inbox().getByText(/Replies in/), "the old Replies in line is gone").toHaveCount(0);
   const listIds = list.map((c) => c.id);

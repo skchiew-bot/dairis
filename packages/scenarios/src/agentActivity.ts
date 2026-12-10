@@ -41,7 +41,7 @@ export const StruggleSignalsConfig = z.object({
   negative_mood: signal("conversation", template("mood")),
   complex_case: z.object({ kind: z.literal("conversation"), label: Title, evidenceParts: parts({ inquiries: template("count"), reopened: Sentence, long: template("count") }) }),
   internal_dependency: signal("conversation", template("duration")),
-  juggling: z.object({ kind: z.literal("workload"), label: Title, evidenceParts: parts({ switches: template("count", "window"), slotsFull: Sentence }) }),
+  juggling: z.object({ kind: z.literal("workload"), label: Title, evidenceParts: parts({ switches: template("count", "window"), slotsFull: template("duration") }) }),
   // Rule version 2 (docs/behavioral-intelligence.md 5.8).
   excessive_focus: z.object({ kind: z.literal("time"), label: Title, evidenceParts: parts({ median: template("duration", "multiple", "reference", "category", "count"), baseline: template("duration", "category", "reference", "count") }) }),
   unresolved_questions: signal("conversation", template("count", "duration")),
@@ -69,6 +69,7 @@ export const AgentActivityFile = z.object({
       internalWaitSec: sec,
       switches: sec,
       switchWindowSec: sec,
+      slotsFullWaitSec: sec,
       focusMultiple: z.number().min(1),
       focusComparables: sec,
       unresolvedQuestions: sec,

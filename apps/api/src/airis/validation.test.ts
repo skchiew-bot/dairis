@@ -37,6 +37,12 @@ describe("each criterion is flagged and passed by its rule", () => {
     expect(rules("Thanks for waiting, one moment.").relevance.outcome).toBe("undecided");
     expect(rules("亚洲漫游配套已经为您的东京之旅准备好了。").relevance.outcome).toBe("undecided");
   });
+  it("a reply in another language than the customer's (an Articulate version) is not word-compared for relevance or completeness", () => {
+    const bm = "Hai, terima kasih atas kesabaran anda. Pelan perayauan memberi kuota internet.";
+    const asked: RuleInput["history"] = [{ sender: "customer", text: "Will my data work in Tokyo? How much is it?" }];
+    expect(rules(bm, { history: asked, topic: [] })).toMatchObject({ relevance: { outcome: "flag" }, completeness: { outcome: "flag" } });
+    expect(rules(bm, { history: asked, topic: [], crossLanguage: true })).toMatchObject({ relevance: { outcome: "undecided" }, completeness: { outcome: "undecided" } });
+  });
 
   it("completeness: a customer question since the last agent reply that the draft does not address", () => {
     const history: RuleInput["history"] = [{ sender: "agent", text: "Hi Nadia, you’re verified." }, { sender: "customer", text: "Which plan has more data?" }];

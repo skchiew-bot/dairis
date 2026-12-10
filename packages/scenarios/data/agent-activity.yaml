@@ -36,6 +36,9 @@ struggle:
     # Chat switches by the agent within switchWindowSec.
     switches: 8
     switchWindowSec: 600
+    # Every slot busy counts only when every customer in the slots has waited on the agent at least this long: a sustained overload,
+    # not the moment three customers arrive together.
+    slotsFullWaitSec: 120
     # Excessive focus: the assigned agent's focus on this chat over this multiple of the median focus of ended chats of the same
     # Gold Case category, when at least focusComparables of them have focus to compare; otherwise over focusBaselines below.
     focusMultiple: 1.5
@@ -101,7 +104,7 @@ struggle:
       label: Juggling Chats
       evidenceParts:
         switches: "{count} chat switches in the last {window}."
-        slotsFull: "Every slot is busy and every customer is waiting on a reply."
+        slotsFull: "Every slot is busy and every customer has waited {duration} or more for a reply."
     excessive_focus:
       kind: time
       label: Excessive Focus for This Case Type

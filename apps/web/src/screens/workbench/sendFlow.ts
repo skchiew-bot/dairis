@@ -86,6 +86,16 @@ export function validationView(v: ResponseValidation): ValidationView {
   return { verdict: v.verdict, flagged, notAssessed, caption, rewrite: v.rewrite };
 }
 
+/**
+ * One line for the existing Message Blocked alert: the other criteria the same check flagged, so a hard stop never stacks a second card
+ * above the reply box. Null when nothing else was flagged.
+ */
+export function alsoFlaggedLine(view: ValidationView): string | null {
+  const others = view.flagged.filter((r) => r.action !== "block");
+  if (others.length === 0) return null;
+  return `Also flagged by Airis: ${others.map((r) => `${r.label} (${r.actionLabel})`).join(" · ")}`;
+}
+
 // ---------- Optimization advice (5.7) ----------
 
 export type AdviceView = {

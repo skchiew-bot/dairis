@@ -6,6 +6,7 @@ import type { ValidationFile } from "@dairis/scenarios";
 import type { z } from "zod";
 import type { MessageCheckOut } from "../ai/types.js";
 import { systemPromptFor } from "../ai/prompts.js";
+import { detectLanguage } from "../articulator/articulate.js";
 import { writeAudit } from "../audit/index.js";
 import type { AppContext } from "../context.js";
 import { messagesOf } from "../chats/views.js";
@@ -164,6 +165,8 @@ export interface RuleInput {
   kind: "greeting_only" | "waiting_note" | "reply";
   /** The No Next Step rule: whether it applied to this draft, and whether it flagged it. */
   nextStep: { checked: boolean; flagged: boolean };
+  /** The draft is in another language than the customer's latest messages (an Articulate version): words cannot be compared, so relevance and completeness are not judged by the rules. */
+  crossLanguage?: boolean;
 }
 export interface RuleResult {
   outcome: "flag" | "pass" | "undecided";
@@ -188,7 +191,7 @@ export function ruleChecks(input: RuleInput, file: ValidationFile): Record<Crite
   const out = {} as Record<Criterion, RuleResult>;
 
   // Relevance: three or more topic words, and none of them in the customer's latest messages or the case.
-  if (draftStems.size < 3) out.relevance = undecided;
+  if (input.crossLanguage || draftStems.size < 3) out.relevance = undecided;
   else {
     const context = topicStems([...customer.slice(-5).map((m) => m.text), ...input.topic].join(" \n "), L, names);
     out.relevance = overlap(draftStems, context) ? pass : flag("relevance", [...wordsOf(input.text)].filter((w) => draftStems.has(stem(w))).slice(0, 4).join(", "));
@@ -200,7 +203,7 @@ export function ruleChecks(input: RuleInput, file: ValidationFile): Record<Crite
     .filter((m) => m.sender === "customer" && !IDENTITY_TOKEN.test(m.text.trim()))
     .flatMap((m) => sentencesOf(m.text))
     .filter((s) => s.trim().endsWith("?") || L.questionWords.includes(wordsOf(s)[0] ?? ""));
-  if (!pending.length) out.completeness = undecided;
+  if (input.crossLanguage || !pending.length) out.completeness = undecided;
   else {
     const unanswered = pending.find((q) => {
       const qs = topicStems(q, L, names);
@@ -373,7 +376,9 @@ export function validateResponse(ctx: AppContext, args: ValidateArgs): Validatio
   const names = [...customerNames(ctx, chat.customerId), ...String(agentName ?? "").toLowerCase().split(/\s+/).filter(Boolean)];
   const history = messagesOf(ctx.db, chat.id).map((m) => ({ sender: m.sender as "customer" | "agent" | "airis", text: m.text }));
   const ns = { checked: nextStepEnabled(ctx) && nextStepDue(ctx, chat) && !!stepNextStep(ctx, chat), flagged: !!args.nextStep };
-  const rules = ruleChecks({ text, history, topic: sc ? caseTopicText(ctx, sc) : [], facts: caseFacts(ctx, chat), names, kind: judge(ctx, chat.customerId, text).kind, nextStep: ns }, file);
+  const said = history.filter((m) => m.sender === "customer").slice(-5).map((m) => m.text).join("\n");
+  const crossLanguage = !!said && detectLanguage(text, ctx.scenarios.articulate) !== detectLanguage(said, ctx.scenarios.articulate);
+  const rules = ruleChecks({ text, history, topic: sc ? caseTopicText(ctx, sc) : [], facts: caseFacts(ctx, chat), names, kind: judge(ctx, chat.customerId, text).kind, nextStep: ns, crossLanguage }, file);
   const model = modelColumn(check);
   const governance = readValidationGovernance(ctx);
   const { results, verdict } = mergeColumns(rules, model, governance, file);
