@@ -14,7 +14,10 @@ const NAV: { to: string; label: string; icon: ReactNode }[] = [
   { to: "/survey", label: "Caira Survey Insights", icon: icon(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>) },
   { to: "/quality", label: "Quality and ROI", icon: icon(<><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /><path d="M9 12l2 2 4-4" /></>) },
   { to: "/gold-cases", label: "Gold Cases", icon: icon(<><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" /></>) },
+  { to: "/monitoring", label: "Agent Monitoring", icon: icon(<><path d="M3 12h4l3-7 4 14 3-7h4" /></>) },
 ];
+/** Live shows these screens; Quality and ROI, and Gold Cases are simulation screens for now. */
+const LIVE_SCREENS = new Set(["/workbench", "/survey", "/monitoring"]);
 
 /**
  * Header for every signed-in screen: white logos, navigation pills, the one Simulated Data chip, Settings, agent chip.
@@ -37,16 +40,15 @@ export function ScreenHeader({ children }: { children?: ReactNode }) {
   const path = usePath();
   const session = useSession();
   const live = session?.world === "ewallet";
-  // Live shows the Workbench and Caira Survey Insights; Quality and ROI, and Gold Cases are simulation screens for now.
-  const nav = live ? NAV.filter((n) => n.to === "/workbench" || n.to === "/survey") : NAV;
+  const nav = live ? NAV.filter((n) => LIVE_SCREENS.has(n.to)) : NAV;
   return (
     <AppHeader nav={
-      <nav aria-label="Screens" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+      <nav aria-label="Screens" className="nav-pills">
         {nav.map((n) => {
           const on = n.to === "/gold-cases" ? path.startsWith("/gold-cases") : path === n.to;
           return (
-            <Link key={n.to} to={n.to} aria-current={on ? "page" : undefined}
-              style={{ fontWeight: 700, fontSize: 14, minHeight: 40, display: "inline-flex", alignItems: "center", gap: 8, textDecoration: "none", padding: "0 14px", borderRadius: 999, boxSizing: "border-box", background: on ? "var(--purple)" : "transparent", color: on ? "#fff" : "#E4E0FA" }}>
+            <Link key={n.to} to={n.to} aria-current={on ? "page" : undefined} className="nav-pill"
+              style={{ fontWeight: 700, fontSize: 14, minHeight: 40, display: "inline-flex", alignItems: "center", textDecoration: "none", borderRadius: 999, boxSizing: "border-box", background: on ? "var(--purple)" : "transparent", color: on ? "#fff" : "#E4E0FA" }}>
               {n.icon}{n.label}
             </Link>
           );

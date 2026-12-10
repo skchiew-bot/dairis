@@ -59,3 +59,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 @keyframes d3-blink { 0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(209, 52, 23, 0.55); } 50% { opacity: 0.65; box-shadow: 0 0 0 5px rgba(209, 52, 23, 0); } }
 [data-blink="on"] .blink { animation: d3-blink 1s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { [data-blink="on"] .blink { animation: none; } }
+
+/* Global header: below 1500 px the screen pills drop their icons and tighten, so the agent chip stays on the first row at 1366 px. */
+.app-header { gap: 14px; }
+.nav-pills { display: flex; gap: 6px; align-items: center; }
+.nav-pill { gap: 8px; padding: 0 14px; white-space: nowrap; }
+@media (max-width: 1499px) {
+  .app-header { gap: 10px; }
+  .nav-pills { gap: 2px; }
+  .nav-pill { padding: 0 10px; }
+  .nav-pill svg { display: none; }
+}
