@@ -43,7 +43,7 @@ describe("demo database", () => {
   });
 
   it("seeds the expected start state", () => {
-    expect({ agents: count("agents"), customers: count("customers"), contacts: count("contacts"), tickets: count("tickets"), surveys: count("surveys"), evaluations: count("evaluations"), chats: count("chats") }).toEqual({ agents: 3, customers: 10, contacts: 8, tickets: 11, surveys: 4, evaluations: 6, chats: 0 });
+    expect({ agents: count("agents"), customers: count("customers"), contacts: count("contacts"), tickets: count("tickets"), surveys: count("surveys"), evaluations: count("evaluations"), chats: count("chats") }).toEqual({ agents: 3, customers: 11, contacts: 8, tickets: 11, surveys: 4, evaluations: 6, chats: 0 });
   });
 
   it("starts with three cases waiting for a human reviewer", () => {
@@ -53,7 +53,7 @@ describe("demo database", () => {
 
   it("keeps the simulated account fields in the same form on every customer, and chat_inquiries starts empty", () => {
     const rows = sqlite.prepare("SELECT account_no, email, passport_full FROM customers WHERE account_no IS NOT NULL").all() as { account_no: string; email: string; passport_full: string | null }[];
-    expect(rows).toHaveLength(7);
+    expect(rows).toHaveLength(8);
     for (const r of rows) {
       expect(r.account_no).toMatch(/^KM-\d{8}$/);
       expect(r.email).toMatch(/@example\.com$/);

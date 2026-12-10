@@ -4,19 +4,41 @@ import { ArticulateFile, ARTICULATE_LANGUAGES, articulateIssues, findText, scrip
 describe("scenarios", () => {
   const s = loadScenarios();
 
-  it("loads the four chat scenarios in arrival order", () => {
-    expect(s.chats.map((c) => c.customer.fullName)).toEqual(["Nadia Aziz", "Tan Mei Ling", "Jason Lim", "Priya Nair"]);
+  it("loads the four scripted chat scenarios in arrival order, then the on-demand email", () => {
+    expect(s.chats.map((c) => c.customer.fullName)).toEqual(["Nadia Aziz", "Tan Mei Ling", "Jason Lim", "Priya Nair", "Arjun Menon"]);
+    expect(s.chats.filter((c) => c.arrival === "scripted").map((c) => c.id)).toEqual(["nadia-roaming", "mei-ling-wifi", "jason-sim-abuse", "priya-plan"]);
+  });
+
+  it("puts each scenario on its channel: Priya on Live Chat, Arjun by email on demand, the rest on WhatsApp by default", () => {
+    expect(s.chats.map((c) => [c.id, c.channel, c.arrival])).toEqual([
+      ["nadia-roaming", "whatsapp", "scripted"],
+      ["mei-ling-wifi", "whatsapp", "scripted"],
+      ["jason-sim-abuse", "whatsapp", "scripted"],
+      ["priya-plan", "live_chat", "scripted"],
+      ["arjun-itemised-bill", "email", "on_demand"],
+    ]);
+    const arjun = s.chats.find((c) => c.channel === "email")!;
+    expect(arjun.email?.subject).toBe("Itemised bill for November");
+    expect(arjun.customer.email).toMatch(/@example\.com$/);
+    expect(arjun.customer.nricFull).toMatch(/^\d{6}-(18|19|20)-\d{4}$/);
+    expect(arjun.customer.phoneFull).toMatch(/-000 /);
+    // No Pulse Check on email, and the thread ends resolved.
+    expect(arjun.steps.flatMap((st) => st.messages ?? []).some((m) => /Pulse Check/.test(m.tag ?? ""))).toBe(false);
+    expect(arjun.closeLabel).toBe("Chat Closed · Resolved");
+    const { channel: _c, arrival: _a, ...rest } = ChatScenario.parse({ ...s.chats[0] });
+    expect(ChatScenario.parse(rest)).toMatchObject({ channel: "whatsapp", arrival: "scripted" });
+    expect(() => ChatScenario.parse({ ...rest, channel: "facebook" })).toThrow();
   });
 
   it("sets each customer's reply pace, defaulting to normal, and rejects an unknown pace", () => {
-    expect(s.chats.map((c) => [c.customer.fullName, c.customer.replyPace])).toEqual([["Nadia Aziz", "fast"], ["Tan Mei Ling", "normal"], ["Jason Lim", "fast"], ["Priya Nair", "slow"]]);
+    expect(s.chats.map((c) => [c.customer.fullName, c.customer.replyPace])).toEqual([["Nadia Aziz", "fast"], ["Tan Mei Ling", "normal"], ["Jason Lim", "fast"], ["Priya Nair", "slow"], ["Arjun Menon", "normal"]]);
     const { replyPace: _drop, ...rest } = s.chats[0].customer;
     expect(ChatScenario.shape.customer.parse(rest).replyPace).toBe("normal");
     expect(() => ChatScenario.shape.customer.parse({ ...rest, replyPace: "instant" })).toThrow();
   });
 
   it("covers new, reopened and follow-up case verdicts", () => {
-    expect(s.chats.map((c) => c.caseCheck.verdict)).toEqual(["New Case", "Reopened Case", "Follow-Up on Open Case", "New Case"]);
+    expect(s.chats.map((c) => c.caseCheck.verdict)).toEqual(["New Case", "Reopened Case", "Follow-Up on Open Case", "New Case", "New Case"]);
   });
 
   it("includes the two-warning abuse closure", () => {
@@ -129,7 +151,7 @@ describe("whatsapp-cost.yaml and the Airis text rules (FR7)", () => {
   });
 
   it("gives every scenario open tickets and a last conversation line (FR1)", () => {
-    expect(s.chats.map((c) => c.handoverContext.openTickets.map((t) => t.id))).toEqual([[], ["DEMO-103655"], ["DEMO-103402"], []]);
+    expect(s.chats.map((c) => c.handoverContext.openTickets.map((t) => t.id))).toEqual([[], ["DEMO-103655"], ["DEMO-103402"], [], []]);
     for (const c of s.chats) expect(c.handoverContext.lastConversation.length).toBeGreaterThan(5);
   });
 
@@ -246,7 +268,7 @@ describe("articulator.yaml (docs/articulator.md section 2)", () => {
     expect(Object.keys(mei.versions!)).toEqual(["simpler", "warmer", "shorter", "bm"]);
     expect(mei.confusion!.terms).toEqual(["ONT", "OLT", "optical attenuation", "FTTH"]);
     expect(mei.demoDraft).toContain("I’ve raised");
-    expect(s.chats.filter((c) => !c.articulator)).toHaveLength(3);
+    expect(s.chats.filter((c) => !c.articulator)).toHaveLength(4);
   });
 
   it("validates the block: versions differ from the draft and each other, terms are in the draft, the reply is a confusion phrase", () => {

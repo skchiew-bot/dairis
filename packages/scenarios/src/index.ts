@@ -9,6 +9,7 @@ import { NextStepFile, AuditTrailFile, StepNextStep, nextStepMissing } from "./n
 import { detectException, isGreetingOnly, nameWords, wouldMerge, type ExceptionRule, type ReplyLists } from "./replyRules.js";
 import { SimNric, SimPhone } from "./simIdentity.js";
 import { KbFile, LiveFile, liveIssues } from "./live.js";
+import { ChannelsFile, ScenarioChannel } from "./channels.js";
 
 export * from "./replyRules.js";
 export * from "./live.js";
@@ -16,6 +17,7 @@ export * from "./pricing.js";
 export * from "./articulator.js";
 export * from "./articulate.js";
 export * from "./nextStep.js";
+export * from "./channels.js";
 
 /** Scenario content for the simulator, the seed and the tests. One source: packages/scenarios/data/*.yaml. */
 export const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "data");
@@ -33,6 +35,12 @@ export const ChatScenario = z.object({
   /** telco (the scripted Kirana Mobile demo, the default) or ewallet (a Live mode customer built from packages/scenarios/data/live-ewallet.yaml). */
   world: z.enum(["telco", "ewallet"]).default("telco"),
   chatId: z.string(),
+  /** The channel the customer writes on (docs/agent-activity.md section 7). The simulator posts to that channel's route. */
+  channel: ScenarioChannel.default("whatsapp"),
+  /** scripted: the simulator plays it when the agent goes Available. on_demand: only when the presenter asks (Customer Sends an Email (Demo)). */
+  arrival: z.enum(["scripted", "on_demand"]).default("scripted"),
+  /** Email scenarios: the subject of the customer's first email; replies go as "Re: <subject>". */
+  email: z.object({ subject: z.string().min(1).max(200) }).optional(),
   customer: z.object({
     fullName: z.string(),
     maskedName: z.string(),
@@ -407,6 +415,7 @@ export function loadScenarios() {
     .sort()
     .map((f) => ChatScenario.parse(read(f)))
     .sort((a, b) => a.chatId.localeCompare(b.chatId));
+  for (const c of chats) if (c.channel === "email" && !c.email) throw new Error(`${c.id}: an email scenario needs email.subject`);
   const reminders = RemindersFile.parse(read("reminders.yaml"));
   const leaks = reminderNameLeaks(reminders, chats);
   if (leaks.length) throw new Error(`reminders.yaml must not name a customer: ${leaks.join(" | ")}`);
@@ -460,6 +469,7 @@ export function loadScenarios() {
     articulate,
     nextStep,
     auditTrail,
+    channels: ChannelsFile.parse(read("channels.yaml")),
   };
 }
 
