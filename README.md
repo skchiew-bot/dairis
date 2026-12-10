@@ -158,6 +158,15 @@ The **Articulate** button sits beside Send in both Simulator and Live mode. It r
 - **Demo walk.** Open Mei Ling, choose the ⋮ menu, Agent Types a Technical Reply (Demo), then Articulate. Pick Mandarin and Non-Technical, then Use This Version and Send. The bubble reads "Adjusted by Articulator AI".
 - **Check it.** `tests/e2e/18-articulate.spec.ts` runs on its own stack with Live switched on (ports 4031, 4131 and 5194) and writes eight screenshots to `<E2E_OUT_DIR>/articulate/`.
 
+## Agent Activity
+
+Airis records which chat is on screen and when the agent works on it, and shows the effort per interaction in Agent Monitoring. Focus is what was on screen; active handling is what was done. Airis flags a chat (Watch or Help) only when two or more signals agree, and never on focus time alone. The design is in `docs/agent-activity.md`. The thresholds, signal labels, causes, nudges and feed lines are in `packages/scenarios/data/agent-activity.yaml`. Simulated data only.
+
+- **API.** `POST /v1/activity/signals` takes a batch of focus signals (chat selected, input, compose, app hidden, heartbeat) with no message text; one `activity.signals_recorded` audit row per batch holds counts only. `GET /v1/monitoring/overview` and `GET /v1/monitoring/chats/{id}` give the team view to a Team Lead (`monitoring.view_team`) and the agent's own chats to anyone else. `GET /v1/monitoring/report.csv` downloads the report (audited as `monitoring.report_downloaded`). Struggle level changes are audited as `airis.struggle_changed` and shown on the chat as `ChatDetail.struggle`.
+- **Settings.** `GET` and `PUT /v1/settings/activity`: `trackingEnabled` (off drops every signal and hides the struggle view) and `agentNudges` (off keeps the Team Lead note but hides the agent's nudge). Each change is audited as `settings.updated`.
+- **Today.** Figures for "today" count from local midnight on the API server.
+- **Check it.** `apps/api/src/agent-activity.test.ts` and `apps/api/src/activity/*.test.ts`.
+
 ## Workbench Design Notes (Option 1, Enterprise Split)
 
 - Surfaces: midnight indigo `#1C1748` for the global header and chat inbox (`#28225E` section rows and hover), violet `#5D3FD3` for the selected chat and nav item, lavender-grey `#F4F3F9` for the conversation, muted lavender `#ECE9F8` for the Airis column. Tokens are in `apps/web/src/brand/tokens.css`.

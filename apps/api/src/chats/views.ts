@@ -11,6 +11,7 @@ import { readChatTiming } from "./timing.js";
 import { sendPausedUntil } from "./sendPause.js";
 import { nextStepDue, nextStepEnabled, stepNextStep } from "../airis/nextStep.js";
 import { computeWait, customerReplySecOf, isCustomerFacing, reminderPlan, reminderTagPattern, waitLevelOf } from "./waiting.js";
+import { chatStruggle } from "../activity/service.js";
 
 type Summary = z.infer<typeof ChatSummary>;
 type Detail = z.infer<typeof ChatDetail>;
@@ -169,6 +170,7 @@ export function getChatDetail(ctx: AppContext, id: string, now: Date = new Date(
     consolidationOn: consolidationOn(ctx, row.chat),
     articulatorDemoDraft: demoDraftOf(ctx, row.chat),
     nextStepDemoDraft: nextStepEnabled(ctx) && nextStepDue(ctx, row.chat) ? (stepNextStep(ctx, row.chat)?.demoDraft ?? null) : null,
+    struggle: chatStruggle(ctx, row.chat, now),
   });
 }
 
