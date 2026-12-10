@@ -9,15 +9,34 @@ describe("agent-activity.yaml", () => {
   const a = loadScenarios().agentActivity;
   const raw = () => parse(readFileSync(join(DATA_DIR, "agent-activity.yaml"), "utf8"));
 
-  it("holds the tracking and struggle thresholds of the spec, rule version 1", () => {
+  it("holds the tracking and struggle thresholds of the spec, rule version 2 with the wave 1 thresholds kept", () => {
     expect(a.tracking).toMatchObject({ activeWindowSec: 15, staleAfterSec: 75, maxSignalAgeSec: 600 });
-    expect(a.struggle.ruleVersion).toBe(1);
-    expect(a.struggle.thresholds).toEqual({ returnsWithoutReply: 3, inactiveFocusSec: 120, composeSec: 180, blockedDrafts: 2, inquiries: 2, customerMessages: 12, internalWaitSec: 300, switches: 8, switchWindowSec: 600 });
+    expect(a.struggle.ruleVersion).toBe(2);
+    expect(a.struggle.thresholds).toEqual({
+      returnsWithoutReply: 3, inactiveFocusSec: 120, composeSec: 180, blockedDrafts: 2, inquiries: 2, customerMessages: 12, internalWaitSec: 300, switches: 8, switchWindowSec: 600,
+      // docs/behavioral-intelligence.md 5.8
+      focusMultiple: 1.5, focusComparables: 3, unresolvedQuestions: 2, unresolvedQuestionAgeSec: 180, knowledgeFlags: 2, articulations: 2, moodSteps: 2, moodReadings: 3,
+    });
+    expect(a.struggle.focusBaselines.default).toBe(600);
+    expect(a.struggle.focusDefaultLabel).toBe("general");
+    expect(a.struggle.questionWords).toContain("how");
+  });
+
+  it("checks the focus baselines against the Gold Case taxonomy, and the assistance lines are sentence case", () => {
+    const ids = new Set(loadScenarios().gold.taxonomy.map((c) => c.id));
+    for (const k of Object.keys(a.struggle.focusBaselines)) expect(k === "default" || ids.has(k)).toBe(true);
+    for (const t of Object.values(a.struggle.assist.why)) expect(isSentenceCase(t)).toBe(true);
+    const f = raw();
+    delete f.struggle.focusBaselines.default;
+    expect(AgentActivityFile.safeParse(f).success).toBe(false);
   });
 
   it("gives every signal its spec kind and a Title Case label", () => {
     const kinds = Object.fromEntries(Object.entries(a.struggle.signals).map(([code, s]) => [code, s.kind]));
-    expect(kinds).toEqual({ returns_without_reply: "time", long_inactive_focus: "time", long_compose: "time", blocked_drafts: "quality", critical_wait: "conversation", negative_mood: "conversation", complex_case: "conversation", internal_dependency: "conversation", juggling: "workload" });
+    expect(kinds).toEqual({
+      returns_without_reply: "time", long_inactive_focus: "time", long_compose: "time", blocked_drafts: "quality", critical_wait: "conversation", negative_mood: "conversation", complex_case: "conversation", internal_dependency: "conversation", juggling: "workload",
+      excessive_focus: "time", unresolved_questions: "conversation", knowledge_gap: "quality", rising_frustration: "conversation",
+    });
     for (const s of Object.values(a.struggle.signals)) expect(isTitleCase(s.label)).toBe(true);
   });
 

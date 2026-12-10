@@ -1,0 +1,42 @@
+# Pending party detection (docs/behavioral-intelligence.md 5.4). Edit here, not in code.
+# When an agent message is delivered and holds one of these phrases (case-insensitive, curly quotes folded, whole words),
+# Airis sets the waiting switch to that party (waitingSource airis) with the phrase's note, or the party's default note.
+# The earliest phrase in the message wins; on a tie, internal before external. The agent can change it with the switch at any time.
+# Labels are Title Case; notes are sentence case and name who is being waited on (at most 80 characters).
+# Keep phrases about waiting: "is with the courier" or "I've booked a technician" give the customer information and must not match.
+
+internal:
+  label: Internal Investigation
+  defaultNote: Another team
+  phrases:
+    - { phrase: check with our billing team, note: Billing team }
+    - { phrase: check with the billing team, note: Billing team }
+    - { phrase: our billing team will, note: Billing team }
+    - { phrase: check with our technical team, note: Technical team }
+    - { phrase: check with the technical team, note: Technical team }
+    - { phrase: check with our network team, note: Network team }
+    - { phrase: check with the network team, note: Network team }
+    - { phrase: check with our fraud team, note: Fraud team }
+    - { phrase: check with my supervisor, note: Supervisor }
+    - { phrase: check with my team lead, note: Team Lead }
+    - { phrase: check with another team }
+    - { phrase: check with the relevant team }
+    - { phrase: raised this with our }
+    - { phrase: escalated this to our }
+
+external:
+  label: External Dependency
+  defaultNote: An external party
+  phrases:
+    - { phrase: waiting for the courier, note: Courier }
+    - { phrase: waiting on the courier, note: Courier }
+    - { phrase: check with the courier, note: Courier }
+    - { phrase: the courier will, note: Courier }
+    - { phrase: the technician will, note: Technician }
+    - { phrase: waiting for the technician, note: Technician }
+    - { phrase: waiting for the bank, note: Bank }
+    - { phrase: check with the bank, note: Bank }
+    - { phrase: the bank will, note: Bank }
+    - { phrase: check with our partner, note: Partner }
+    - { phrase: waiting for our partner, note: Partner }
+    - { phrase: our partner will, note: Partner }

@@ -33,6 +33,10 @@ export const channelRules = (channel: InteractionChannel): ChannelRules => RULES
 /** The send pause for a chat on this channel: the setting where the channel has one, else 0 (no pause). */
 export const sendPauseSecFor = (channel: InteractionChannel, sendPauseSec: number) => (RULES[channel].sendPause ? sendPauseSec : 0);
 
+/** The send pause with the pacing setting liveChatPauseSec in place of sendPauseSec on Live Chat when it is set (null: the same). */
+export const cooldownSecFor = (channel: InteractionChannel, sendPauseSec: number, liveChatPauseSec: number | null) =>
+  sendPauseSecFor(channel, channel === "live_chat" && liveChatPauseSec !== null ? liveChatPauseSec : sendPauseSec);
+
 /** The channels whose chats take a slot: what slot counting filters on. */
 export const SLOT_CHANNELS: InteractionChannel[] = InteractionChannel.options.filter((c) => RULES[c].takesSlot);
 

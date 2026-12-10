@@ -10,8 +10,9 @@ import { demoDraftOf } from "../articulator/service.js";
 import { readChatTiming } from "./timing.js";
 import { sendPausedUntil } from "./sendPause.js";
 import { nextStepDue, nextStepEnabled, stepNextStep } from "../airis/nextStep.js";
-import { computeWait, customerReplySecOf, isCustomerFacing, reminderPlan, reminderTagPattern, waitLevelOf } from "./waiting.js";
-import { chatStruggle } from "../activity/service.js";
+import { computeWait, customerReplySecOf, isCustomerFacing, reminderPlan, reminderTagPattern, waitLevelFor } from "./waiting.js";
+import { readPacingSettings } from "./pacingSettings.js";
+import { chatAssist, chatStruggle } from "../activity/service.js";
 import { channelRules, customerBurst, sendPauseSecFor } from "./channels.js";
 
 type Summary = z.infer<typeof ChatSummary>;
@@ -65,11 +66,12 @@ type ChatRow = typeof schema.chats.$inferSelect;
 /** What the waiting fields need beyond the chat itself: the settings, the reminder tag and the clock. */
 interface ViewEnv {
   timing: ReturnType<typeof readChatTiming>;
+  pacing: ReturnType<typeof readPacingSettings>;
   reminderTag: RegExp;
   now: Date;
   channels: AppContext["scenarios"]["channels"];
 }
-const viewEnv = (ctx: AppContext, now: Date): ViewEnv => ({ timing: readChatTiming(ctx), reminderTag: reminderTagPattern(ctx.scenarios.reminders.tag), now, channels: ctx.scenarios.channels });
+const viewEnv = (ctx: AppContext, now: Date): ViewEnv => ({ timing: readChatTiming(ctx), pacing: readPacingSettings(ctx), reminderTag: reminderTagPattern(ctx.scenarios.reminders.tag), now, channels: ctx.scenarios.channels });
 
 function toSummary(db: Db, chat: ChatRow, customerName: string, env: ViewEnv): Summary {
   const msgs = messagesOf(db, chat.id);
@@ -96,10 +98,12 @@ function toSummary(db: Db, chat: ChatRow, customerName: string, env: ViewEnv): S
     lastMessage: last ? { sender: last.sender, text: last.sender === "customer" && PLACEHOLDER.test(last.text.trim()) ? "Answered an identity check" : last.text, sentAt: last.sentAt } : null,
     createdAt: chat.createdAt,
     waitingOn: wait.waitingOn,
+    waitingSource: wait.source,
+    waitingNote: wait.note,
     waitingSince: wait.waitingSince,
     lastCustomerAt: wait.lastCustomerAt,
     customerReplySec: customerReplySecOf(msgs),
-    waitLevel: wait.waitingOn === "agent" && wait.waitingSince ? waitLevelOf(wait.waitingSince, env.now, env.timing) : null,
+    waitLevel: waitLevelFor(wait, env.now, env.timing, env.pacing),
     reminders,
     waitingSetAt: wait.setAt,
     sendPausedUntil: sendPausedUntil(msgs, sendPauseSecFor(chat.channel, env.timing.sendPauseSec), env.now),
@@ -107,8 +111,11 @@ function toSummary(db: Db, chat: ChatRow, customerName: string, env: ViewEnv): S
   });
 }
 
-/** Waiting on the agent first, then waiting on the customer (longest-quiet last), then the rest newest first. */
-const group = (c: Summary) => (c.waitingOn === "agent" ? 0 : c.waitingOn === "customer" ? 1 : 2);
+/**
+ * Waiting on the agent first; then waiting on an internal or external dependency (docs/behavioral-intelligence.md 5.4: the customer
+ * still waits on the company, longest first); then waiting on the customer (longest-quiet last); then the rest newest first.
+ */
+const group = (c: Summary) => (c.waitingOn === "agent" ? 0 : c.waitingOn === "internal" || c.waitingOn === "external" ? 1 : c.waitingOn === "customer" ? 2 : 3);
 
 /**
  * Inside Waiting on Agent: critical, then overdue (each longest waiting first), then the ok chats with the fastest
@@ -127,13 +134,14 @@ export function compareWaitingOnAgent(a: Summary, b: Summary): number {
 }
 
 export function sortInbox<T extends { rowid: number; summary: Summary }>(items: T[]): T[] {
-  const stamp = (c: Summary) => (group(c) === 1 ? c.waitingSince : c.createdAt) ?? "";
-  return items.sort(
-    (a, b) =>
-      group(a.summary) - group(b.summary) ||
-      (group(a.summary) === 0 ? compareWaitingOnAgent(a.summary, b.summary) : stamp(b.summary).localeCompare(stamp(a.summary))) ||
-      b.rowid - a.rowid,
-  );
+  const stamp = (c: Summary) => (group(c) === 2 ? c.waitingSince : c.createdAt) ?? "";
+  const within = (a: Summary, b: Summary) => {
+    const g = group(a);
+    if (g === 0) return compareWaitingOnAgent(a, b);
+    if (g === 1) return (a.waitingSince ?? "").localeCompare(b.waitingSince ?? "");
+    return stamp(b).localeCompare(stamp(a));
+  };
+  return items.sort((a, b) => group(a.summary) - group(b.summary) || within(a.summary, b.summary) || b.rowid - a.rowid);
 }
 
 export function listChats(ctx: AppContext, agent?: string, now: Date = new Date(), world: "telco" | "ewallet" = "telco"): Summary[] {
@@ -175,6 +183,7 @@ export function getChatDetail(ctx: AppContext, id: string, now: Date = new Date(
     articulatorDemoDraft: demoDraftOf(ctx, row.chat),
     nextStepDemoDraft: nextStepEnabled(ctx) && nextStepDue(ctx, row.chat) ? (stepNextStep(ctx, row.chat)?.demoDraft ?? null) : null,
     struggle: chatStruggle(ctx, row.chat, now),
+    assist: chatAssist(ctx, row.chat),
     sendPauseNext: summary.sendPausedUntil ? sendPauseNextOf(ctx, row.chat, now) : null,
   });
 }

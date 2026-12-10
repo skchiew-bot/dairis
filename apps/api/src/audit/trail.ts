@@ -42,7 +42,7 @@ export function chatAuditTrail(ctx: AppContext, chatId: string): { chatId: strin
     }
     const label = actions[e.action];
     if (!label) continue;
-    const variant = label.byResult?.[String(payload.result ?? payload.style ?? payload.level)];
+    const variant = label.byResult?.[String(payload.result ?? payload.style ?? payload.level ?? payload.party ?? payload.action)];
     let checkedBy: string | null = null;
     // Agent Activity: a struggle change names its own rule set (agent-activity.yaml), not the Next Step rule.
     if (e.action === "airis.struggle_changed" && typeof payload.ruleVersion === "number") checkedBy = `${ctx.scenarios.agentActivity.struggle.ruleLabel} v${payload.ruleVersion}`;

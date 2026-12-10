@@ -11,6 +11,7 @@ import { SimNric, SimPhone } from "./simIdentity.js";
 import { KbFile, LiveFile, liveIssues } from "./live.js";
 import { AgentActivityFile, agentActivityIssues } from "./agentActivity.js";
 import { ChannelsFile, ScenarioChannel } from "./channels.js";
+import { PendingPartyFile, pendingPartyIssues } from "./pendingParty.js";
 
 export * from "./replyRules.js";
 export * from "./live.js";
@@ -20,6 +21,7 @@ export * from "./articulate.js";
 export * from "./nextStep.js";
 export * from "./agentActivity.js";
 export * from "./channels.js";
+export * from "./pendingParty.js";
 
 /** Scenario content for the simulator, the seed and the tests. One source: packages/scenarios/data/*.yaml. */
 export const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "data");
@@ -242,6 +244,13 @@ const Review = { submittedBy: z.string(), submittedAt: Stamp, assignedReviewer: 
 export const GoldFile = z.object({
   staff: z.array(z.object({ id: z.string(), name: z.string(), role: z.string(), team: z.string(), permissions: z.array(Permission) })).min(1),
   teams: z.array(z.string()).min(1),
+  /** docs/behavioral-intelligence.md 5.9: an approved version's review date is its approval date plus this many days. */
+  reviewAfterDays: z.number().int().positive().default(180),
+  /** docs/behavioral-intelligence.md 5.9: relevance weights, adding up to 1. */
+  relevance: z
+    .object({ weights: z.object({ scenario: z.number().min(0).max(1), cues: z.number().min(0).max(1), category: z.number().min(0).max(1), channel: z.number().min(0).max(1) }) })
+    .refine((r) => Math.abs(r.weights.scenario + r.weights.cues + r.weights.category + r.weights.channel - 1) < 1e-9, { message: "relevance weights must add up to 1" })
+    .default({ weights: { scenario: 0.4, cues: 0.3, category: 0.2, channel: 0.1 } }),
   taxonomy: z.array(z.object({ id: z.string(), label: z.string(), scenarios: z.array(z.object({ id: z.string(), label: z.string(), classification: z.string(), intents: z.array(z.string()).default([]), cues: z.array(z.string()).default([]), articleId: z.string().nullable().default(null), ticketCategories: z.array(z.string()).default([]) })) })),
   historicalTickets: z.array(z.object({ id: z.string(), customerId: z.string(), category: z.string(), opened: Stamp, closed: Stamp })),
   goldCases: z.array(
@@ -457,7 +466,12 @@ export function loadScenarios() {
   if (articulateProblems.length) throw new Error(`articulate.yaml: ${articulateProblems.join(" | ")}`);
   const agentActivity = AgentActivityFile.parse(read("agent-activity.yaml"));
   const activityProblems = agentActivityIssues(agentActivity);
+  const categoryIds = new Set(["default", ...gold.taxonomy.map((c) => c.id)]);
+  for (const k of Object.keys(agentActivity.struggle.focusBaselines)) if (!categoryIds.has(k)) activityProblems.push(`struggle.focusBaselines.${k} is not a Gold Case category`);
   if (activityProblems.length) throw new Error(`agent-activity.yaml: ${activityProblems.join(" | ")}`);
+  const pendingParty = PendingPartyFile.parse(read("pending-party.yaml"));
+  const pendingProblems = pendingPartyIssues(pendingParty);
+  if (pendingProblems.length) throw new Error(`pending-party.yaml: ${pendingProblems.join(" | ")}`);
   return {
     chats,
     live,
@@ -476,6 +490,7 @@ export function loadScenarios() {
     auditTrail,
     agentActivity,
     channels: ChannelsFile.parse(read("channels.yaml")),
+    pendingParty,
   };
 }
 

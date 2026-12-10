@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { schema } from "@dairis/db";
-import type { ArticulateOptions, ArticulatorHint, ArticulatorStyle, HeldReply, MessageCheck, ReaderVerdict } from "@dairis/contracts";
+import type { ArticulateOptions, ArticulatorHint, ArticulatorStyle, AssistOffer, HeldReply, MessageCheck, PendingParty, ReaderVerdict } from "@dairis/contracts";
 import type { z } from "zod";
 import type { CaseCheckOut, HandoverOut } from "../ai/types.js";
 import type { Db } from "../context.js";
@@ -75,8 +75,12 @@ export interface ChatState {
   verifyOrder: number[];
   /** Articulator AI. Always whole: use patchArticulator to change it. */
   articulator: ArticulatorState;
-  /** Waiting for Agent / Waiting for Customer switch (docs/waiting-switch.md): ends at the next customer or agent message. */
-  waitSet: { on: "agent" | "customer"; at: string; by: string } | null;
+  /**
+   * Waiting switch (docs/waiting-switch.md, docs/behavioral-intelligence.md 5.4): ends at the next customer or agent message.
+   * by is the agent's id when set by hand, or "airis" when Airis read it from the agent's reply. note (internal and external only)
+   * names who is being waited on.
+   */
+  waitSet: { on: PendingParty; at: string; by: string; note?: string | null } | null;
   close: { ticketId: string | null; linkedTicket: string | null; incidentId: string | null; surveyStatus: "sent" | "held" | "not_sent"; surveyReason: string | null } | null;
   /** Live mode: how fast this customer replies (set at arrival). */
   livePace?: "fast" | "normal" | "slow";
@@ -88,7 +92,14 @@ export interface ChatState {
   liveChase?: { anchor: string; sent: number };
   /** Agent Activity (docs/agent-activity.md section 5): the struggle level Airis last recorded, when it began and the likely cause. Absent reads as none. */
   struggle?: { level: "none" | "watch" | "help"; since: string; cause: string | null };
+  /** Rising frustration (docs/behavioral-intelligence.md 5.8): the last mood changes the engine made, oldest first (at most MOOD_HISTORY). */
+  moods?: Array<{ mood: string; at: string }>;
+  /** Proactive assistance (5.8): the offer Airis made when the level rose. Cleared when the level returns to none. */
+  assist?: AssistOffer | null;
 }
+
+/** How many mood changes the chat state keeps. */
+export const MOOD_HISTORY = 5;
 
 export const emptyState = (): ChatState => ({ replies: 0, verifyRequested: false, verifyPassed: 0, warnings: 0, policyPending: false, supervisorAlerted: false, suggestion: null, handover: null, caseCheck: null, lastBlock: null, openedCase: null, playbook: {}, reminders: null, quiet: false, hold: null, holdMeta: null, pendingGreeting: null, analysis: null, checkCache: {}, lastSend: null, activeInquiry: 1, verifyOrder: [], articulator: emptyArticulator(), waitSet: null, close: null });
 
@@ -109,6 +120,17 @@ export function patchState(db: Db, chatId: string, patch: Partial<ChatState>): C
   const next = { ...parseState(row?.state), ...patch };
   db.update(schema.chats).set({ state: JSON.stringify(next) }).where(eq(schema.chats.id, chatId)).run();
   return next;
+}
+
+/**
+ * Records a mood reading when the engine changes the chat's emotion (a repeat of the last mood is not a change). Call it with the
+ * mood that was just written, before or after the emotion column changes. Keeps the last MOOD_HISTORY changes.
+ */
+export function recordMood(db: Db, chatId: string, mood: string, at: string = new Date().toISOString()): void {
+  const row = db.select({ state: schema.chats.state }).from(schema.chats).where(eq(schema.chats.id, chatId)).get();
+  const moods = parseState(row?.state).moods ?? [];
+  if (moods.at(-1)?.mood === mood) return;
+  patchState(db, chatId, { moods: [...moods, { mood, at }].slice(-MOOD_HISTORY) });
 }
 
 /** Changes the Articulator AI part of a chat's state in one synchronous step. */

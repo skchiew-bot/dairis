@@ -182,7 +182,7 @@ describe("struggle level changes", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ actor: "airis", target: "T-1" });
     const payload = JSON.parse(rows[0].payload!);
-    expect(payload).toEqual({ level: "watch", from: "none", likelyCause: "competency_gap", agentId: "chiew", signals: ["blocked_drafts", "negative_mood"], ruleVersion: 1, thresholds: app.ctx.scenarios.agentActivity.struggle.thresholds });
+    expect(payload).toEqual({ level: "watch", from: "none", likelyCause: "competency_gap", agentId: "chiew", signals: ["blocked_drafts", "negative_mood"], ruleVersion: 2, thresholds: app.ctx.scenarios.agentActivity.struggle.thresholds });
     expect(events.filter((e) => e.type === "airis.struggle_changed")).toEqual([{ type: "airis.struggle_changed", chatId: "T-1", agentId: "chiew", level: "watch", likelyCause: "competency_gap" }]);
     expect(stateOf(db().select().from(schema.chats).where(eq(schema.chats.id, "T-1")).get()!).struggle).toEqual({ level: "watch", since: at(60), cause: "competency_gap" });
 
@@ -196,14 +196,14 @@ describe("struggle level changes", () => {
     watchChat();
     await tick(app.ctx, when(60));
     const trail = ChatAuditTrail.parse((await app.inject("/v1/chats/T-1/audit")).json());
-    expect(trail.rows[0]).toMatchObject({ actor: "Airis", decision: "Support Check", checkedBy: "Struggle Rules v1", tone: "info" });
+    expect(trail.rows[0]).toMatchObject({ actor: "Airis", decision: "Support Check", checkedBy: "Struggle Rules v2", tone: "info" });
   });
 
   it("ChatDetail.struggle: the assessment of an open chat, without the nudge when nudges are off, null while tracking is off", async () => {
     watchChat();
     await tick(app.ctx, when(60));
     const s = getChatDetail(app.ctx, "T-1", when(90))!.struggle!;
-    expect(s).toMatchObject({ level: "watch", likelyCause: "competency_gap", likelyCauseLabel: "Possible Skills Gap", since: at(60), ruleVersion: 1 });
+    expect(s).toMatchObject({ level: "watch", likelyCause: "competency_gap", likelyCauseLabel: "Possible Skills Gap", since: at(60), ruleVersion: 2 });
     expect(s.agentNudge).toBe("Airis can help: open the Agent Brief for similar cases, or ask your Team Lead.");
     expect(s.leadNote).toContain("Chiew");
     await putSettings({ agentNudges: false });
@@ -235,13 +235,13 @@ describe("Agent Monitoring", () => {
   function day() {
     mkChat("T-1", "cus-nadia");
     mkChat("T-2", "cus-mei", { createdAt: at(5) });
-    mkChat("T-3", "cus-jason", { state: { waitSet: { on: "agent", at: at(40), by: "chiew" } } });
+    mkChat("T-3", "cus-jason", { state: { waitSet: { on: "internal", at: at(40), by: "chiew", note: "Billing team" } } });
     msg("T-1", "customer", at(0));
     msg("T-2", "customer", at(5));
     msg("T-2", "agent", at(200));
     msg("T-3", "customer", at(0));
     msg("T-3", "agent", at(30));
-    auditRow("chiew", "chat.waiting_set", "T-3", at(40), { waitingOn: "agent", automatic: "customer", cleared: false });
+    auditRow("chiew", "chat.waiting_set", "T-3", at(40), { waitingOn: "internal", automatic: "customer", cleared: false, note: "Billing team" });
     const w = (kind: FocusSignalKind, chatId: string | null, sec: number) => signalRow("chiew", "tab-aaaaaaaa", "workbench", kind, chatId, sec);
     w("chat_selected", "T-1", 100);
     w("input", "T-1", 125);
@@ -317,12 +317,20 @@ describe("Agent Monitoring", () => {
     expect(interactionDetail(app.ctx, rina(), "telco", "T-2", when(600)).focusedNow).toEqual([{ personId: "chiew", personName: "Chiew", since: at(340) }]);
   });
 
-  it("internal dependency from the Waiting for Agent switch", () => {
+  it("internal dependency from the Internal Investigation switch; Waiting for Agent set by hand stays the agent's wait", () => {
     day();
     const d = interactionDetail(app.ctx, chiew(), "telco", "T-3", when(600));
     expect(d.pendingParty).toBe("internal");
     expect(d.waits).toEqual([{ party: "agent", from: at(0), to: at(30) }, { party: "customer", from: at(30), to: at(40) }, { party: "internal", from: at(40), to: null }]);
-    expect(d.effort).toMatchObject({ internalWaitSec: 560, customerWaitSec: 590, waitingOnCustomerSec: 10, queueSec: 0, elapsedSec: 600 });
+    expect(d.effort).toMatchObject({ agentWaitSec: 30, internalWaitSec: 560, externalWaitSec: 0, customerWaitSec: 590, waitingOnCustomerSec: 10, queueSec: 0, elapsedSec: 600 });
+    mkChat("T-4", "cus-priya", { state: { waitSet: { on: "agent", at: at(40), by: "chiew" } } });
+    msg("T-4", "customer", at(0));
+    msg("T-4", "agent", at(30));
+    auditRow("chiew", "chat.waiting_set", "T-4", at(40), { waitingOn: "agent", automatic: "customer", cleared: false, note: null });
+    const hand = interactionDetail(app.ctx, chiew(), "telco", "T-4", when(600));
+    expect(hand.pendingParty).toBe("agent");
+    expect(hand.waits.at(-1)).toEqual({ party: "agent", from: at(40), to: null });
+    expect(hand.effort).toMatchObject({ agentWaitSec: 590, internalWaitSec: 0 });
   });
 
   it("puts open chats at help first, then watch, then the longest wait, then ended chats", () => {

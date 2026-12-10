@@ -25,6 +25,16 @@ staff:
 # Teams a Gold Case or Playbook can be scoped to. An agent sees guidance only for their own team.
 teams: [Kirana Care EN, Kirana Care BM, Kirana Business Care]
 
+# Outdated protection (docs/behavioral-intelligence.md 5.9). Each approved version must be reviewed by its approval date plus
+# reviewAfterDays. Past that date it is shown as Review Due and Airis never recommends it until a newer version is approved.
+reviewAfterDays: 180
+
+# Gold Case relevance (docs/behavioral-intelligence.md 5.9): how well an approved case fits a chat, 0 to 1. The weights add up to 1.
+# scenario: the chat is classified (strongly) as the case's scenario. cues: the customer used the scenario's cues (one cue gives
+# half, two or more the full weight). category: same issue category. channel: the case's source interaction was on the chat's channel.
+relevance:
+  weights: { scenario: 0.4, cues: 0.3, category: 0.2, channel: 0.1 }
+
 # Issue categories and the scenarios within them. classification is the sentence-case label the Agent Brief shows.
 # A chat is classified by the newest customer message carrying one of a scenario's cues (case-insensitive, curly quotes
 # folded; most cue hits wins, ties go to the handover intent's category, then this order); with no cue, by its handover

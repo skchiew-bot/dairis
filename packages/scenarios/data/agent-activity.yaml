@@ -1,7 +1,8 @@
 # Agent Activity (docs/agent-activity.md sections 3, 5 and 8): focus tracking thresholds, the struggle rules and every line of copy.
 # Edit here, not in code. Labels are Title Case; evidence, nudges, notes, feed lines and captions are sentence case.
 # The tone is supportive: Airis offers a hypothesis for a conversation, never a verdict on a person.
-# Placeholders: {count}, {duration} (m:ss), {mood}, {window}, {person}, {agent}, {customer}, {from}, {to}.
+# Placeholders: {count}, {duration} (m:ss), {mood}, {window}, {person}, {agent}, {customer}, {from}, {to}, {reference} (m:ss),
+# {category}, {multiple}.
 
 tracking:
   # Active handling: each input signal and each confirmed API action counts as active for this long.
@@ -14,7 +15,9 @@ tracking:
   updateEverySec: 2
 
 struggle:
-  ruleVersion: 1
+  # 2: excessive focus for the case type, unresolved customer questions, possible knowledge gap, rising frustration
+  # (docs/behavioral-intelligence.md 5.8). The level rules are unchanged.
+  ruleVersion: 2
   ruleLabel: Struggle Rules
   thresholds:
     # Sessions without a reply since the customer's last message.
@@ -28,13 +31,33 @@ struggle:
     # Inquiries in the chat (inquiry 1 is the chat's own account).
     inquiries: 2
     customerMessages: 12
-    # The agent set Waiting for Agent (checking with another team) at least this long ago.
+    # The chat has waited on an internal team (set by the agent or read by Airis from the agent's reply) at least this long.
     internalWaitSec: 300
     # Chat switches by the agent within switchWindowSec.
     switches: 8
     switchWindowSec: 600
+    # Excessive focus: the assigned agent's focus on this chat over this multiple of the median focus of ended chats of the same
+    # Gold Case category, when at least focusComparables of them have focus to compare; otherwise over focusBaselines below.
+    focusMultiple: 1.5
+    focusComparables: 3
+    # Unresolved customer questions: this many without an agent reply since, or one asked at least unresolvedQuestionAgeSec ago.
+    unresolvedQuestions: 2
+    unresolvedQuestionAgeSec: 180
+    # Possible knowledge gap: accuracy or completeness flags from Response Validation, or Articulate rewrites, in this chat.
+    knowledgeFlags: 2
+    articulations: 2
+    # Rising frustration: the mood worsened by this many steps of the 9-mood scale within the last moodReadings mood changes.
+    moodSteps: 2
+    moodReadings: 3
   # Moods from the 9-mood scale that count as negative. "Disappointed" is the scale's word for upset.
   negativeMoods: [Angry, Frustrated, Disappointed]
+  # Excessive focus baselines in seconds of focus on one chat, by Gold Case category (gold-cases.yaml taxonomy), for when there are
+  # too few ended chats of that category to compare. default: a chat Airis cannot place in a category.
+  focusBaselines: { default: 600, roaming: 480, broadband: 720, sim: 480, billing: 600, plans: 480 }
+  # How the evidence names the category of a chat Airis cannot place in one.
+  focusDefaultLabel: general
+  # A customer message is a question when it holds a question mark, or starts with one of these words.
+  questionWords: [what, how, why, when, where, which, who, can, could, will, would, is, are, do, does, did, should]
   # One entry per signal. kind: time, quality, workload (behaviour) or conversation.
   # Juggling counts "every slot busy" only when every chat in the agent's slots is waiting on the agent.
   signals:
@@ -79,6 +102,26 @@ struggle:
       evidenceParts:
         switches: "{count} chat switches in the last {window}."
         slotsFull: "Every slot is busy and every customer is waiting on a reply."
+    excessive_focus:
+      kind: time
+      label: Excessive Focus for This Case Type
+      evidenceParts:
+        median: "On screen for {duration}, over {multiple} times the usual {reference} for {category} chats (median of {count} ended chats)."
+        baseline: "On screen for {duration}, over the {category} baseline of {reference} (fewer than {count} ended chats to compare)."
+    unresolved_questions:
+      kind: conversation
+      label: Unresolved Customer Questions
+      evidence: "Customer questions without a reply: {count}. The oldest was asked {duration} ago."
+    knowledge_gap:
+      kind: quality
+      label: Possible Knowledge Gap
+      evidenceParts:
+        flags: "{count} accuracy or completeness flags from Response Validation in this chat."
+        articulated: "Replies rewritten with Articulate {count} times in this chat."
+    rising_frustration:
+      kind: conversation
+      label: Rising Frustration
+      evidence: "The customer's mood went from {from} to {to}."
   causes:
     complexity: Complex Case
     process_friction: Process Friction
@@ -91,6 +134,13 @@ struggle:
     watch: "A few signals agree on this chat. {agent} may welcome a quick check-in."
     help: "{agent} may need support with {customer}. Look in, or offer to help."
   caveat: "A hypothesis to start a conversation, not a verdict. Focus time alone never says how well someone works."
+  # Proactive assistance (docs/behavioral-intelligence.md 5.8): offered without being asked when the level rises to help, or to watch
+  # with a possible knowledge gap or unresolved customer questions. The first reason that applies, in this order, is the offer's why.
+  assist:
+    why:
+      knowledge_gap: "Some replies were flagged for accuracy or completeness. Here are the closest approved case, its playbook and the article."
+      unresolved_questions: "The customer has questions waiting. The approved playbook and article for this case may help you answer them."
+      help: "Several signals suggest this chat is hard going. Here are the closest approved case and its playbook."
 
 monitoring:
   # Always on the Agent Monitoring screen (docs/agent-activity.md section 8).
@@ -128,7 +178,9 @@ monitoring:
       inactiveFocusSec: Inactive Focus (Sec)
       composeSec: Compose Time (Sec)
       customerWaitSec: Customer Waiting (Sec)
+      agentWaitSec: Waiting on Agent (Sec)
       internalWaitSec: Internal Dependency (Sec)
+      externalWaitSec: External Dependency (Sec)
       waitingOnCustomerSec: Waiting on Customer (Sec)
       queueSec: Queue Time (Sec)
       escalationSec: Escalation Effort (Sec)

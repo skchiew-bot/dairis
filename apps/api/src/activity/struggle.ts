@@ -1,4 +1,4 @@
-import type { StruggleAssessment, StruggleCause, StruggleLevel, StruggleSignal } from "@dairis/contracts";
+import { EMOTIONS, type StruggleAssessment, type StruggleCause, type StruggleLevel, type StruggleSignal } from "@dairis/contracts";
 import { fillActivity, type AgentActivityFile } from "@dairis/scenarios";
 
 /**
@@ -27,7 +27,7 @@ export interface StruggleFacts {
   inquiries: number;
   reopened: boolean;
   customerMessages: number;
-  /** How long the agent's Waiting for Agent switch has held, or null when it does not apply. */
+  /** How long the chat has waited on an internal team (the switch, set by the agent or read by Airis), or null when it does not. */
   internalWaitSec: number | null;
   /** The agent's chat switches within the switch window. */
   recentSwitches: number;
@@ -37,6 +37,29 @@ export interface StruggleFacts {
   verificationOpen: boolean;
   /** A reply is held for consolidation. */
   heldReply: boolean;
+  /** Rule version 2 (docs/behavioral-intelligence.md 5.8). The assigned agent's focus on this chat (every tab counted once). */
+  focusSec: number;
+  /** What that focus is measured against: the median of comparable ended chats when there are enough, else the YAML baseline. */
+  focusNorm: FocusNorm;
+  /** Customer questions since the agent's last reply, and how long ago the oldest of them was asked. */
+  unansweredQuestions: number;
+  oldestQuestionSec: number;
+  /** Accuracy or completeness flags from Response Validation in this chat. */
+  qualityFlags: number;
+  /** Replies rewritten with Articulate in this chat. */
+  articulations: number;
+  /** The mood changes the engine made, oldest first (the 9-mood scale). */
+  moods: string[];
+}
+
+export interface FocusNorm {
+  basis: "median" | "baseline";
+  /** The median focus of the comparable ended chats, or the baseline. */
+  referenceSec: number;
+  /** Ended chats of the same category with focus to compare. */
+  comparables: number;
+  /** The category as the evidence names it ("Broadband", or the default label). */
+  category: string;
 }
 
 export interface StruggleResult {
@@ -89,7 +112,42 @@ export function struggleSignals(f: StruggleFacts, cfg: StruggleConfig): Struggle
     f.slotsFullAllWaiting ? sg.juggling.evidenceParts.slotsFull : null,
   ].filter((x): x is string => x !== null);
   if (juggling.length) add("juggling", juggling.join(" "));
+  // Rule version 2.
+  const n = f.focusNorm;
+  const limitSec = n.basis === "median" ? n.referenceSec * t.focusMultiple : n.referenceSec;
+  if (n.referenceSec > 0 && f.focusSec > limitSec) {
+    const ep = sg.excessive_focus.evidenceParts;
+    add(
+      "excessive_focus",
+      n.basis === "median"
+        ? fillActivity(ep.median, { duration: clockDuration(f.focusSec), multiple: t.focusMultiple, reference: clockDuration(n.referenceSec), category: n.category, count: n.comparables })
+        : fillActivity(ep.baseline, { duration: clockDuration(f.focusSec), category: n.category, reference: clockDuration(n.referenceSec), count: t.focusComparables }),
+    );
+  }
+  if (f.unansweredQuestions >= t.unresolvedQuestions || (f.unansweredQuestions > 0 && f.oldestQuestionSec >= t.unresolvedQuestionAgeSec))
+    add("unresolved_questions", fillActivity(sg.unresolved_questions.evidence, { count: f.unansweredQuestions, duration: clockDuration(f.oldestQuestionSec) }));
+  const gap = [
+    f.qualityFlags >= t.knowledgeFlags ? fillActivity(sg.knowledge_gap.evidenceParts.flags, { count: f.qualityFlags }) : null,
+    f.articulations >= t.articulations ? fillActivity(sg.knowledge_gap.evidenceParts.articulated, { count: f.articulations }) : null,
+  ].filter((x): x is string => x !== null);
+  if (gap.length) add("knowledge_gap", gap.join(" "));
+  const rise = risingFrustration(f.moods, t.moodReadings, t.moodSteps);
+  if (rise) add("rising_frustration", fillActivity(sg.rising_frustration.evidence, { from: rise.from.toLowerCase(), to: rise.to.toLowerCase() }));
   return out;
+}
+
+const moodRank = (mood: string) => (EMOTIONS as readonly string[]).indexOf(mood);
+
+/**
+ * Rising frustration: within the last `readings` moods, the latest is at least `steps` places worse on the 9-mood scale (worst first)
+ * than the best mood before it. Unknown moods are ignored.
+ */
+export function risingFrustration(moods: string[], readings: number, steps: number): { from: string; to: string } | null {
+  const known = moods.filter((m) => moodRank(m) >= 0).slice(-readings);
+  const to = known.at(-1);
+  if (!to || known.length < 2) return null;
+  const from = known.slice(0, -1).reduce((best, m) => (moodRank(m) > moodRank(best) ? m : best));
+  return moodRank(from) - moodRank(to) >= steps ? { from, to } : null;
 }
 
 /**
@@ -106,14 +164,15 @@ export function levelOf(signals: StruggleSignal[]): StruggleLevel {
 /**
  * The likely cause, a hypothesis for the Team Lead and never a verdict. In this order: complexity (several inquiries, a reopened case
  * or a long conversation), process friction (internal dependency, identity checks still open, a held reply), workload (juggling), and
- * only then a possible skills gap, when there are quality signals (blocked drafts, long compose) on a case without complexity signals.
+ * only then a possible skills gap, when there are quality signals (blocked drafts, long compose, a possible knowledge gap) on a case
+ * without complexity signals.
  */
 export function causeOf(signals: StruggleSignal[], f: Pick<StruggleFacts, "verificationOpen" | "heldReply">): StruggleCause | null {
   const has = (code: string) => signals.some((s) => s.code === code);
   if (has("complex_case")) return "complexity";
   if (has("internal_dependency") || f.verificationOpen || f.heldReply) return "process_friction";
   if (has("juggling")) return "workload";
-  if (has("blocked_drafts") || has("long_compose")) return "competency_gap";
+  if (has("blocked_drafts") || has("long_compose") || has("knowledge_gap")) return "competency_gap";
   return null;
 }
 

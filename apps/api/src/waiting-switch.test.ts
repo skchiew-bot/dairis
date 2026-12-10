@@ -15,7 +15,7 @@ const sw = (on: "agent" | "customer", sec: number) => ({ on, at: at(sec), by: "c
 
 describe("computeWait with the switch", () => {
   it("applies: the side and the time come from the switch, lastCustomerAt stays", () => {
-    expect(computeWait(chat, [m("customer", 10)], TAG, sw("customer", 20))).toEqual({ waitingOn: "customer", waitingSince: at(20), lastCustomerAt: at(10), setAt: at(20) });
+    expect(computeWait(chat, [m("customer", 10)], TAG, sw("customer", 20))).toEqual({ waitingOn: "customer", waitingSince: at(20), lastCustomerAt: at(10), setAt: at(20), source: "agent", note: null });
     expect(computeWait(chat, [m("customer", 10), m("agent", 15)], TAG, sw("agent", 20))).toMatchObject({ waitingOn: "agent", waitingSince: at(20), setAt: at(20) });
   });
   it("is ignored after a later customer message or a later agent message", () => {
@@ -57,7 +57,7 @@ describe("POST /v1/chats/{id}/waiting", () => {
     expect(body.waitingSince).toBe(body.setAt);
     expect(await summary("T-1")).toMatchObject({ waitingOn: "customer", waitingSince: body.setAt, waitLevel: null, waitingSetAt: body.setAt, lastCustomerAt: at(10) });
     expect(h.audits("chat.waiting_set")).toHaveLength(1);
-    expect(JSON.parse(h.audits("chat.waiting_set")[0].payload as string)).toEqual({ waitingOn: "customer", automatic: "agent", cleared: false });
+    expect(JSON.parse(h.audits("chat.waiting_set")[0].payload as string)).toEqual({ waitingOn: "customer", automatic: "agent", cleared: false, note: null });
     expect(h.events.filter((e) => e.type === "chat.waiting_changed")).toEqual([{ type: "chat.waiting_changed", chatId: "T-1", waitingOn: "customer", waitLevel: null }]);
     expect(stateOf(h.chatRow("T-1")).waitSet).toMatchObject({ on: "customer", at: body.setAt, by: "chiew" });
   });
@@ -70,7 +70,7 @@ describe("POST /v1/chats/{id}/waiting", () => {
     expect(r.json()).toMatchObject({ waitingOn: "agent", waitingSince: at(10), setAt: null });
     expect(await summary("T-1")).toMatchObject({ waitingOn: "agent", waitingSince: at(10), waitingSetAt: null });
     expect(stateOf(h.chatRow("T-1")).waitSet).toBeNull();
-    expect(JSON.parse(h.audits("chat.waiting_set")[1].payload as string)).toEqual({ waitingOn: "agent", automatic: "agent", cleared: true });
+    expect(JSON.parse(h.audits("chat.waiting_set")[1].payload as string)).toEqual({ waitingOn: "agent", automatic: "agent", cleared: true, note: null });
   });
 
   it("agent wrote last, set agent: the wait level counts from the switch", async () => {

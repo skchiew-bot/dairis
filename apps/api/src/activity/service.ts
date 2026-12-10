@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { schema } from "@dairis/db";
-import { InteractionEffortDetail, MonitoringOverview, type ActivityFeedItem, type AgentActivity, type AppState, type ChannelEffort, type InteractionChannel, type PostActivitySignals, type StruggleAssessment, EMPTY_PACING } from "@dairis/contracts";
+import { InteractionEffortDetail, MonitoringOverview, type ActivityFeedItem, type AgentActivity, type AppState, type AssistFigures, type AssistOffer, type ChannelEffort, type InteractionChannel, type PostActivitySignals, type StruggleAssessment } from "@dairis/contracts";
 import { fillActivity, REPORT_COLUMNS } from "@dairis/scenarios";
 import { HttpError, type AppContext } from "../context.js";
 import { writeAudit } from "../audit/index.js";
@@ -10,8 +10,11 @@ import type { Person } from "../gold/people.js";
 import { dayFigures, switchesPerHour, type DerivedSession } from "./derive.js";
 import { clockDuration } from "./struggle.js";
 import { readActivitySettings } from "./settings.js";
-import { assessmentOf, buildSnapshot, customerNameOf, interactionOf, isOpenChat, personNameOf, struggleResultOf, type ChatRow, type InteractionView, type Snapshot, type World } from "./snapshot.js";
+import { assessmentOf, buildSnapshot, customerNameOf, interactionOf, isOpenChat, personNameOf, struggleResultOf, waitSpansOf, type ChatRow, type InteractionView, type Snapshot, type World } from "./snapshot.js";
 import type { StruggleResult } from "./struggle.js";
+import { currentAssist, updateAssist } from "./assist.js";
+import { pacingFigures, pausesOf, pauseSecOf, type PauseRecord } from "./pacing.js";
+import { isCompanySide } from "../chats/waiting.js";
 
 /**
  * Agent Activity (docs/agent-activity.md): records focus signals, builds Agent Monitoring (overview, interaction detail, CSV report)
@@ -77,7 +80,10 @@ export async function recordSignals(ctx: AppContext, personId: string, world: Wo
 
 // ---------- struggle level changes ----------
 
-/** Under the chat's lock: stores the new level in the chat state, audits airis.struggle_changed and publishes it. False when nothing changed. */
+/**
+ * Under the chat's lock: stores the new level in the chat state, audits airis.struggle_changed and publishes it, then makes or clears
+ * the proactive assistance offer (assist.ts). False when nothing changed.
+ */
 function recordStruggleChange(ctx: AppContext, chatId: string, result: StruggleResult, now: Date): boolean {
   const fresh = ctx.db.select().from(schema.chats).where(eq(schema.chats.id, chatId)).get();
   if (!fresh || !isOpenChat(fresh)) return false;
@@ -91,6 +97,7 @@ function recordStruggleChange(ctx: AppContext, chatId: string, result: StruggleR
     target: chatId,
     payload: { level: result.level, from, likelyCause: result.likelyCause, agentId: fresh.agentId, signals: result.signals.map((s) => s.code), ruleVersion: cfg.ruleVersion, thresholds: cfg.thresholds },
   });
+  updateAssist(ctx, fresh, from, result, cfg.ruleVersion, now);
   ctx.bus.publish({ type: "airis.struggle_changed", chatId, agentId: fresh.agentId, level: result.level, likelyCause: result.likelyCause });
   return true;
 }
@@ -128,13 +135,72 @@ export function chatStruggle(ctx: AppContext, chat: ChatRow, now = new Date()): 
   return assessmentOf(snap, snap.chatById.get(chat.id) ?? chat);
 }
 
+/** ChatDetail.assist: Airis's current proactive assistance offer while the level stays raised, else null. */
+export const chatAssist = (ctx: AppContext, chat: ChatRow): AssistOffer | null => currentAssist(ctx, chat);
+
+// ---------- cooldown effectiveness and assistance figures ----------
+
+interface DayRecords {
+  pauses: PauseRecord[];
+  /** Per person: chat.send_pause_override and chat.send_pause_exception rows today. */
+  overrides: Map<string, number>;
+  bypasses: Map<string, number>;
+  /** Per agent: assistance offers today and the feedback on them. */
+  assist: Map<string, AssistFigures>;
+}
+
+const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+
+/**
+ * Today's send pauses (docs/behavioral-intelligence.md 5.3), the pause overrides and essential bypasses the send path audited, and the
+ * proactive assistance offers and feedback. An audit row counts for its actor when that is a person, else for the chat's agent.
+ */
+function dayRecords(snap: Snapshot): DayRecords {
+  const chats = snap.chats
+    .filter((c) => c.agentId)
+    .map((c) => ({ chatId: c.id, agentId: c.agentId, pauseSec: pauseSecOf(c.channel, snap.sendPauseSec, snap.pacing.liveChatPauseSec), messages: snap.messages.get(c.id) ?? [], spans: waitSpansOf(snap, c) }));
+  const pauses = pausesOf({ chats, sessions: snap.sessions, dayStart: snap.dayStart, nowMs: snap.nowMs });
+  const overrides = new Map<string, number>();
+  const bypasses = new Map<string, number>();
+  const assist = new Map<string, AssistFigures>();
+  const figures = (k: string) => {
+    let f = assist.get(k);
+    if (!f) assist.set(k, (f = { offered: 0, opened: 0, used: 0, dismissed: 0 }));
+    return f;
+  };
+  for (const c of snap.chats) {
+    for (const a of snap.audits.get(c.id) ?? []) {
+      const at = Date.parse(a.at);
+      if (at < snap.dayStart || at > snap.nowMs) continue;
+      const who = snap.people.has(a.actor) ? a.actor : c.agentId;
+      if (!who) continue;
+      if (a.action === "chat.send_pause_override") bump(overrides, who);
+      else if (a.action === "chat.send_pause_exception") bump(bypasses, who);
+      else if (a.action === "airis.assist_offered") figures(c.agentId ?? who).offered++;
+      else if (a.action === "airis.assist_feedback") {
+        let action: unknown;
+        try {
+          action = JSON.parse(a.payload ?? "{}").action;
+        } catch {
+          // an unreadable row is skipped
+        }
+        if (action === "opened" || action === "used" || action === "dismissed") figures(who)[action]++;
+      }
+    }
+  }
+  return { pauses, overrides, bypasses, assist };
+}
+
+const sumAssist = (list: AssistFigures[]): AssistFigures =>
+  list.reduce((n, f) => ({ offered: n.offered + f.offered, opened: n.opened + f.opened, used: n.used + f.used, dismissed: n.dismissed + f.dismissed }), { offered: 0, opened: 0, used: 0, dismissed: 0 });
+
 // ---------- Agent Monitoring ----------
 
 /** When the interaction started waiting on the agent side (or in the queue), for "longest wait"; null when it is not waiting. */
 function waitingSinceOf(snap: Snapshot, v: InteractionView): number | null {
   const i = v.interaction;
   if (i.status === "queued") return Date.parse(v.waits[0]?.from ?? i.createdAt);
-  if (i.status === "open" && (i.pendingParty === "agent" || i.pendingParty === "internal")) {
+  if (i.status === "open" && isCompanySide(i.pendingParty)) {
     const since = snap.waits.get(i.chatId)?.waitingSince;
     return since ? Date.parse(since) : null;
   }
@@ -170,7 +236,7 @@ function appStateOf(snap: Snapshot, personId: string): { appState: AppState; las
   return { appState, lastSeenAt };
 }
 
-function agentActivityOf(snap: Snapshot, person: NonNullable<ReturnType<Snapshot["people"]["get"]>>, views: InteractionView[]): AgentActivity {
+function agentActivityOf(snap: Snapshot, person: NonNullable<ReturnType<Snapshot["people"]["get"]>>, views: InteractionView[], day: DayRecords): AgentActivity {
   const sessions = snap.sessions.filter((s) => s.personId === person.id);
   const current = sessions.filter((s) => s.endReason === "open").sort((a, b) => b.startMs - a.startMs)[0];
   const mine = snap.chats.filter((c) => c.agentId === person.id);
@@ -188,8 +254,8 @@ function agentActivityOf(snap: Snapshot, person: NonNullable<ReturnType<Snapshot
     today: dayFigures(sessions, snap.dayStart, snap.nowMs, responses),
     needsHelp: open.filter((v) => v.interaction.struggle.level === "help").length,
     watch: open.filter((v) => v.interaction.struggle.level === "watch").length,
-    // Cooldown effectiveness is worked out in wave 2 (docs/behavioral-intelligence.md 5.3).
-    pacing: EMPTY_PACING,
+    pacing: pacingFigures(day.pauses.filter((p) => p.agentId === person.id), day.overrides.get(person.id) ?? 0, day.bypasses.get(person.id) ?? 0),
+    assist: day.assist.get(person.id) ?? { offered: 0, opened: 0, used: 0, dismissed: 0 },
   };
 }
 
@@ -243,7 +309,9 @@ export function monitoringOverview(ctx: AppContext, viewer: Person, world: World
   const scope = scopeOf(viewer);
   const views = interactionsInScope(snap, viewer, scope);
   const people = [...snap.people.values()].filter((p) => (scope === "team" ? p.role === "Agent" && p.team === viewer.team : p.id === viewer.id));
-  const agents = people.map((p) => agentActivityOf(snap, p, views));
+  const day = dayRecords(snap);
+  const agents = people.map((p) => agentActivityOf(snap, p, views, day));
+  const inScope = new Set(people.map((p) => p.id));
   const open = views.filter((v) => v.interaction.status !== "ended");
   const waiting = open.map((v) => waitingSinceOf(snap, v)).filter((t): t is number => t !== null);
   const sum = (f: (a: AgentActivity) => number) => agents.reduce((n, a) => n + f(a), 0);
@@ -285,6 +353,8 @@ export function monitoringOverview(ctx: AppContext, viewer: Person, world: World
     interactions: views.map((v) => v.interaction),
     channels,
     recent: recentActivity(snap, scopeSessions, new Set(views.map((v) => v.interaction.chatId))),
+    pacing: pacingFigures(day.pauses.filter((p) => inScope.has(p.agentId)), [...inScope].reduce((n, id) => n + (day.overrides.get(id) ?? 0), 0), [...inScope].reduce((n, id) => n + (day.bypasses.get(id) ?? 0), 0)),
+    assist: sumAssist(agents.map((a) => a.assist)),
     caveat: snap.cfg.monitoring.caveat,
   });
 }

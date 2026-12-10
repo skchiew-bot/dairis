@@ -11,6 +11,7 @@ import { allPlaybooks, type PbInfo } from "./playbooks.js";
 import { categories, labels, scenarioByIntent } from "./taxonomy.js";
 import { articlesForChat } from "../live/enrich.js";
 import { livePersonaOf } from "../live/world.js";
+import { goldRelevance, isCurrentGold, rankGold, type RelevanceInput } from "./relevance.js";
 
 type ChatRow = typeof schema.chats.$inferSelect;
 type Signal = { kind: "identity_verified" | "case_opened" | "agent_confirms" } | { kind: "customer_said" | "agent_said"; any: string[] };
@@ -59,7 +60,7 @@ export const articleRef = (ctx: AppContext, id: string | null | undefined): Know
   return a ? { id: a.id, title: a.title, version: a.version, approvedAt: a.approvedAt } : null;
 };
 
-const teamOf = (ctx: AppContext, chat: ChatRow) => (chat.agentId ? ctx.db.select({ t: schema.agents.team }).from(schema.agents).where(eq(schema.agents.id, chat.agentId)).get()?.t : undefined);
+export const teamOf = (ctx: AppContext, chat: ChatRow) => (chat.agentId ? ctx.db.select({ t: schema.agents.team }).from(schema.agents).where(eq(schema.agents.id, chat.agentId)).get()?.t : undefined);
 
 function messagesOf(ctx: AppContext, chatId: string) {
   return ctx.db.select({ sender: schema.messages.sender, text: schema.messages.text }).from(schema.messages).where(eq(schema.messages.chatId, chatId)).orderBy(asc(schema.messages.sentAt), asc(sql`rowid`)).all();
@@ -173,19 +174,41 @@ function runItems(ctx: AppContext, c: Content, s: ReturnType<typeof signalsOf>):
   });
 }
 
-const approvedInScope = (ctx: AppContext, id: string, team: string | undefined) => {
+/** Approved, in the team's scope and current (not past its review date, docs/behavioral-intelligence.md 5.9); else null. */
+const approvedInScope = (ctx: AppContext, id: string, team: string | undefined, now: Date) => {
   const g = goldInfo(ctx, id);
-  return g?.live && team && (g.live.content.teamScope as string[]).includes(team) ? g : null;
+  return g?.live && team && (g.live.content.teamScope as string[]).includes(team) && isCurrentGold(ctx, g, now) ? g : null;
 };
 
-const reference = (g: NonNullable<ReturnType<typeof goldInfo>>): GoldReference => ({
+const reference = (g: NonNullable<ReturnType<typeof goldInfo>>, relevance: GoldReference["relevance"] = null): GoldReference => ({
   goldCaseId: g.header.id,
   version: g.live!.version,
   title: g.live!.content.title,
   sourceType: g.header.sourceType!,
   sourceLabel: sourceLabelOf(g.header.sourceType, g.header.sourceRef),
   realCase: g.header.sourceType !== "authored_example",
+  relevance,
 });
+
+/** What relevance reads from a chat: its classification, the customer's words and its channel. */
+export function relevanceInput(ctx: AppContext, chat: ChatRow, cls: Classification | null): RelevanceInput {
+  return { classification: cls, customerMessages: messagesOf(ctx, chat.id).filter((m) => m.sender === "customer").map((m) => m.text), channel: chat.channel };
+}
+
+/** The approved playbook's guidance, in order: the identity checks, then the steps. */
+export const playbookSteps = (pb: PbInfo): string[] => {
+  const c = pb.live!.content as Content;
+  return [...c.verify.map((v) => v.text), ...c.steps.map((s) => s.text)];
+};
+
+/** The approved article a scenario points to. */
+export const scenarioArticle = (ctx: AppContext, scenarioId: string) => articleRef(ctx, categories(ctx).flatMap((c) => c.scenarios).find((s) => s.id === scenarioId)?.articleId);
+
+/** The most relevant current Gold Case for the chat in the agent's team scope, or null when none fits. */
+export function topGoldCase(ctx: AppContext, chat: ChatRow, cls: Classification | null, now: Date): { id: string; title: string; relevance: NonNullable<GoldReference["relevance"]>; info: NonNullable<ReturnType<typeof goldInfo>> } | null {
+  const top = rankGold(ctx, teamOf(ctx, chat), relevanceInput(ctx, chat, cls), now)[0];
+  return top ? { id: top.g.header.id, title: top.g.live!.content.title as string, relevance: top.relevance, info: top.g } : null;
+}
 
 /**
  * What has actually happened in this chat, short and in sentence case: identity check, the case opened, and the replies the agent has sent.
@@ -207,7 +230,8 @@ export function happenedSoFar(ctx: AppContext, chat: ChatRow, state: ChatState, 
  * AirisPanel.brief for every panel: Now / So Far / Next, the recommended article and at most one playbook.
  * airis is the panel's own next step (task title, else next agent action), used when no playbook applies.
  */
-export function buildBrief(ctx: AppContext, chat: ChatRow, state: ChatState, opts: { handoverText: string; briefTopics?: Record<string, string>; airisNext: string | null }): AgentBrief {
+export function buildBrief(ctx: AppContext, chat: ChatRow, state: ChatState, opts: { handoverText: string; briefTopics?: Record<string, string>; airisNext: string | null; now?: Date }): AgentBrief {
+  const now = opts.now ?? new Date();
   // Live (Sutera Pay): there are no playbooks or categories. Now is the persona's topic, and the article is the best-matching Sutera Pay policy article.
   if (chat.world === "ewallet") {
     const persona = livePersonaOf(ctx, chat.scenarioId);
@@ -242,10 +266,11 @@ export function buildBrief(ctx: AppContext, chat: ChatRow, state: ChatState, opt
       playbookId: pb.header.id,
       version: pb.live.version,
       title: c.title,
-      goldCaseCount: c.goldCaseIds.filter((id) => approvedInScope(ctx, id, team)).length,
+      goldCaseCount: c.goldCaseIds.filter((id) => approvedInScope(ctx, id, team, now)).length,
       progress: { done: items.filter((i) => i.status === "done").length, of: items.length },
     };
   }
+  const top = topGoldCase(ctx, chat, cls, now);
   return AgentBrief.parse({
     now: (cls && opts.briefTopics?.[cls.scenarioId]) || cls?.label || "Understanding the conversation",
     soFar: happenedSoFar(ctx, chat, state, playbookDone),
@@ -254,11 +279,12 @@ export function buildBrief(ctx: AppContext, chat: ChatRow, state: ChatState, opt
     article: articleRef(ctx, scenario?.articleId),
     playbook,
     recommendationKey: playbook ? key : null,
+    goldCase: top ? { id: top.id, title: top.title, relevance: top.relevance } : null,
   });
 }
 
 /** GET /v1/chats/{id}/playbooks/{playbookId}. */
-export function playbookRun(ctx: AppContext, chat: ChatRow, playbookId: string, handoverText: string): PlaybookRun {
+export function playbookRun(ctx: AppContext, chat: ChatRow, playbookId: string, handoverText: string, now = new Date()): PlaybookRun {
   const team = teamOf(ctx, chat);
   const pb = openablePlaybook(ctx, playbookId, team);
   if (!pb?.live) throw new HttpError(404, "This playbook is not available");
@@ -283,18 +309,24 @@ export function playbookRun(ctx: AppContext, chat: ChatRow, playbookId: string, 
     progress: { done: items.filter((i) => i.status === "done").length, of: items.length },
     escalateWhen: c.escalateWhen,
     closeWhen: c.closeWhen,
-    references: c.goldCaseIds.flatMap((id) => {
-      const g = approvedInScope(ctx, id, team);
-      return g ? [reference(g)] : [];
-    }),
+    // Only current cases, most relevant first (docs/behavioral-intelligence.md 5.9).
+    references: (() => {
+      const input = relevanceInput(ctx, chat, cls);
+      return c.goldCaseIds
+        .flatMap((id) => {
+          const g = approvedInScope(ctx, id, team, now);
+          return g ? [reference(g, goldRelevance(ctx, g, input, now))] : [];
+        })
+        .sort((a, b) => (b.relevance?.score ?? 0) - (a.relevance?.score ?? 0));
+    })(),
     automationAuthorised: false,
   });
 }
 
 /** GET /v1/chats/{id}/gold-cases/{goldCaseId}: approved, in team scope, redacted again on the way out. Audited gold_case.viewed. */
-export function assistGoldCase(ctx: AppContext, chat: ChatRow, goldCaseId: string, handoverText: string): AssistGoldCase {
+export function assistGoldCase(ctx: AppContext, chat: ChatRow, goldCaseId: string, handoverText: string, now = new Date()): AssistGoldCase {
   const team = teamOf(ctx, chat);
-  const g = approvedInScope(ctx, goldCaseId, team);
+  const g = approvedInScope(ctx, goldCaseId, team, now);
   if (!g) throw new HttpError(404, "This Gold Case is not available");
   const c = g.live!.content;
   const state = stateOf(chat);
@@ -306,7 +338,7 @@ export function assistGoldCase(ctx: AppContext, chat: ChatRow, goldCaseId: strin
   const rd = (s: string) => redact(s) as string;
   writeAudit(ctx.db, { actor: chat.agentId ?? "unassigned", action: "gold_case.viewed", target: goldCaseId, payload: { chatId: chat.id, goldCaseId, version: g.live!.version } });
   return AssistGoldCase.parse({
-    ...reference(g),
+    ...reference(g, goldRelevance(ctx, g, relevanceInput(ctx, chat, cls), now)),
     ...lab,
     appliesWhen: rd(c.appliesWhen),
     recommendedHandling: rd(c.recommendedHandling),
