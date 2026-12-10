@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { InteractionChannel, PendingParty } from "./activity";
+import { InteractionChannel, PendingParty, StruggleCause, StruggleLevel } from "./activity";
 
 // =====================================================================================
 // Behavioural intelligence, wave 2 (docs/behavioral-intelligence.md): pacing exceptions, pending party,
@@ -266,11 +266,33 @@ export const DemoScenarioSets = z.object({ sets: z.array(DemoScenarioSet) });
 
 /** POST /v1/demo/run (needs demo.control; Simulator only, 403 in Live; audited demo.run_started). Resets the Simulator world, then plays the set. */
 export const DemoRun = z.object({ setId: DemoSetId });
+/**
+ * One Simulator scenario in the current run: the chat id it gets this run and the channel route the simulator posts it to.
+ * inSet false: not part of the set (the on-demand email customer); it keeps its own channel. order: arrival order within the set.
+ */
+export const DemoRunChat = z.object({
+  scenarioId: z.string(),
+  chatId: z.string(),
+  customerName: z.string(),
+  channel: InteractionChannel,
+  inSet: z.boolean(),
+  order: z.number().int().nonnegative().nullable(),
+  /** The channel has a Pulse Check greeting (the API's channel rules). False for Email: the simulator skips the "Yes, still here." line. */
+  pulseCheck: z.boolean(),
+});
+export type DemoRunChat = z.infer<typeof DemoRunChat>;
 export const DemoRunState = z.object({
   setId: DemoSetId.nullable(),
   startedAt: z.string().nullable(),
   /** Seconds the reset took. */
   resetSec: z.number().nonnegative().nullable(),
+  /**
+   * 0 until the first set is started after pnpm db:reset (the scripted chat ids, C-1001 to C-1005). Each run after that gives every
+   * Simulator chat a fresh id (C-1102, C-1202 ...), so the append-only audit and AI rows of an earlier run never attach to this run's chats.
+   */
+  run: z.number().int().nonnegative().default(0),
+  /** Every Simulator scenario's chat id and channel for this run: the set's customers first, in arrival order. */
+  chats: z.array(DemoRunChat).default([]),
 });
 export type DemoRunState = z.infer<typeof DemoRunState>;
 
@@ -298,7 +320,7 @@ export type DemoEvent = z.infer<typeof DemoEvent>;
 export const DemoEvents = z.object({ events: z.array(DemoEvent), lastId: z.string().nullable() });
 export type DemoEvents = z.infer<typeof DemoEvents>;
 
-/** Re-exported for the Demo Control Center's conversation state column. */
+/** Re-exported for the Demo Control Center's conversation state column. Every field is computed by the API. */
 export const DemoChatState = z.object({
   chatId: z.string(),
   customerName: z.string(),
@@ -308,5 +330,47 @@ export const DemoChatState = z.object({
   pendingSince: z.string().nullable(),
   sendPausedUntil: z.string().nullable(),
   burstCount: z.number().int().nonnegative(),
+  /** The chat's section: warm (queued), pulse, active or ended. */
+  section: z.enum(["warm", "pulse", "active", "ended"]).default("active"),
+  /** Title Case label for section, e.g. "In Queue". */
+  sectionLabel: z.string().default(""),
+  agentName: z.string().nullable().default(null),
+  /** For internal and external: who is being waited on, e.g. "Billing team". */
+  pendingNote: z.string().nullable().default(null),
+  /** While the customer is still explaining: when the burst counts as settled. */
+  burstSettlesAt: z.string().nullable().default(null),
+  /** Null while struggle tracking is off or the chat is not open. */
+  struggleLevel: StruggleLevel.nullable().default(null),
+  struggleSince: z.string().nullable().default(null),
+  /** Title Case label for the likely cause, e.g. "Complex Case". */
+  struggleCause: z.string().nullable().default(null),
+  struggleCauseCode: StruggleCause.nullable().default(null),
+  /** The help Airis offered without being asked (5.8), if any. */
+  assist: AssistOffer.nullable().default(null),
+  /** Who has this chat in focus now, and since when (from the Workbench focus signals). */
+  focus: z.array(z.object({ personName: z.string(), since: z.string() })).default([]),
+  /** Customer Goes Quiet (Demo) is on: the simulator sends no replies. */
+  customerQuiet: z.boolean().default(false),
 });
 export type DemoChatState = z.infer<typeof DemoChatState>;
+
+/** One line of the customer view: only what the customer saw. Identity-check answers are shown as their label, never the value. */
+export const DemoTranscriptLine = z.object({
+  id: z.string(),
+  /** customer: the customer's own message. company: an agent message or an Airis message to the customer. */
+  side: z.enum(["customer", "company"]),
+  /** Title Case: "Customer", the agent's name, or "Airis". */
+  author: z.string(),
+  text: z.string(),
+  sentAt: z.string(),
+});
+export type DemoTranscriptLine = z.infer<typeof DemoTranscriptLine>;
+
+/** GET /v1/demo/chats/{id} (needs demo.control; Simulator only): the selected chat's customer view and state. */
+export const DemoChatView = z.object({
+  state: DemoChatState,
+  transcript: z.array(DemoTranscriptLine),
+  /** Email chats: the subject of the customer's first email. Null on other channels. */
+  emailSubject: z.string().nullable(),
+});
+export type DemoChatView = z.infer<typeof DemoChatView>;

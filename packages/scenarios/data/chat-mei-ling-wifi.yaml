@@ -3,6 +3,13 @@
 world: telco
 id: mei-ling-wifi
 chatId: C-1002
+# Demo Control Center, Scenario A (demo-sets.yaml): the subject and first email when the set sends her by email. Same single line as step 0.
+email:
+  subject: WiFi still dropping every evening
+greetingByChannel:
+  email:
+    - from: customer
+      text: "Hello, my home WiFi keeps dropping every evening, around 8 pm. I already restarted the router and it did not help. Please can someone look at it. Regards, Mei Ling"
 customer:
   fullName: Tan Mei Ling
   maskedName: Mei Ling T.

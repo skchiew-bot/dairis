@@ -42,7 +42,12 @@ const CHAT_TICKETS: Record<string, { category: string; status: "open" | "resolve
   "DEMO-103402": { category: "SIM › Replacement Delivery", status: "open" },
 };
 
-export function seed(db: BetterSQLite3Database<typeof s>) {
+/** waHistory false skips the WhatsApp cost history (about 290,000 append-only rows): what the Demo Control Center's start rows need. */
+export interface SeedOptions {
+  waHistory?: boolean;
+}
+
+export function seed(db: BetterSQLite3Database<typeof s>, opts: SeedOptions = {}) {
   const sc = loadScenarios();
   const now = `${DEMO_TODAY}T09:00:00+08:00`;
 
@@ -131,7 +136,7 @@ export function seed(db: BetterSQLite3Database<typeof s>) {
   month("voice", "voice_transcription", { transcriptionMin: volume(voiceLine.volume) }, voiceLine.costRm);
   month("infra", "infrastructure", {}, infraLine.costRm);
 
-  seedWaHistory(db, sc.waCost);
+  if (opts.waHistory !== false) seedWaHistory(db, sc.waCost);
 
   db.insert(s.settings).values({ key: "blinkEnabled", value: "true" }).run();
 

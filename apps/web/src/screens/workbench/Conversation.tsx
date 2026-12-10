@@ -147,7 +147,7 @@ function Entry({ e, customerName, agentName, verification, inquiries, onLookUp, 
 }
 
 /** Demo controls in the chat header, Simulator mode only. The menu reflects ChatDetail.customerQuiet. */
-function MoreMenu({ quiet, disabled, onQuiet, anotherAccount, onAnotherAccount, technicalDraft, onTechnicalDraft, incompleteDraft, onIncompleteDraft }: { quiet: boolean; disabled: boolean; onQuiet: (quiet: boolean) => void; anotherAccount: boolean; onAnotherAccount: () => void; technicalDraft: boolean; onTechnicalDraft: () => void; incompleteDraft: boolean; onIncompleteDraft: () => void }) {
+function MoreMenu({ quiet, disabled, onQuiet, anotherAccount, onAnotherAccount, technicalDraft, onTechnicalDraft, incompleteDraft, onIncompleteDraft, onDemoEmail, busy }: { quiet: boolean; disabled: boolean; onQuiet: (quiet: boolean) => void; anotherAccount: boolean; onAnotherAccount: () => void; technicalDraft: boolean; onTechnicalDraft: () => void; incompleteDraft: boolean; onIncompleteDraft: () => void; onDemoEmail?: () => void; busy: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -177,6 +177,7 @@ function MoreMenu({ quiet, disabled, onQuiet, anotherAccount, onAnotherAccount, 
           {item("Customer Asks About Another Account (Demo)", !disabled && anotherAccount, onAnotherAccount)}
           {technicalDraft && item("Agent Types a Technical Reply (Demo)", !disabled, onTechnicalDraft)}
           {incompleteDraft && item("Agent Types an Incomplete Reply (Demo)", !disabled, onIncompleteDraft)}
+          {onDemoEmail && item("Customer Sends an Email (Demo)", !busy, onDemoEmail)}
         </div>
       )}
     </span>
@@ -187,13 +188,15 @@ export function Conversation(props: {
   detail: ChatDetailT; panel: Loadable<AirisPanel>; revealed: Revealed | null; revealNote: string | null; actionNote: string | null; busy: boolean; agentName: string;
   onReveal: (f: FieldName, inquiry?: number) => void; onSend: (text: string, useRewrite?: boolean, sendAnyway?: boolean, articulated?: ArticulatedSend, skipNextStep?: boolean) => Promise<SendMessageResponseT | null>; onSendHeldNow: () => void; onEditHeld: () => Promise<string | null>; debounceSeconds: number; onAct: (t: "verify_identity" | "pulse_check", inquiry?: number) => void; onClose: (r: CloseReason) => void; onQuiet: (quiet: boolean) => void;
   onSelectInquiry: (n: number) => void; onAddInquiry: () => void; onLookUp: (query: string, messageId: string) => void; onAnotherAccount: () => void; onKeep: (draftHash: string) => void;
+  /** Customer Sends an Email (Demo): a new email chat from the demo email customer (POST /v1/simulator/email). */
+  onDemoEmail?: () => void;
   onSetWaiting: (on: "agent" | "customer" | "internal" | "external") => void; waitingNote: string | null;
   /** Agent Activity: told only whether the reply box is empty, never what it holds. */
   onDraftEmpty?: (empty: boolean) => void;
   /** Opens another chat (the customer named in the send pause line). */
   onOpenChat?: (chatId: string) => void;
 }) {
-  const { detail, panel, revealed, revealNote, actionNote, busy, agentName, onReveal, onSend, onSendHeldNow, onEditHeld, debounceSeconds, onAct, onClose, onQuiet, onSelectInquiry, onAddInquiry, onLookUp, onAnotherAccount, onKeep, onSetWaiting, waitingNote, onDraftEmpty, onOpenChat } = props;
+  const { detail, panel, revealed, revealNote, actionNote, busy, agentName, onReveal, onSend, onSendHeldNow, onEditHeld, debounceSeconds, onAct, onClose, onQuiet, onSelectInquiry, onAddInquiry, onLookUp, onAnotherAccount, onKeep, onSetWaiting, waitingNote, onDraftEmpty, onOpenChat, onDemoEmail } = props;
   const simulator = useSession()?.mode === "simulator";
   const p = panel.data;
   const closedNow = !!p?.closed || detail.section === "ended";
@@ -355,7 +358,7 @@ export function Conversation(props: {
           <StatusPill tone="neutral">{QUEUE_NAME}</StatusPill>
           {emotion ? <StatusPill tone={emotionTone(emotion)}><SentimentIcon emotion={emotion} />{emotion}</StatusPill> : <StatusPill tone="neutral">Not Read Yet</StatusPill>}
           {strip && <StatusPill tone={closed ? "neutral" : "ok"}>{strip}</StatusPill>}
-          {simulator && <MoreMenu quiet={detail.customerQuiet} disabled={closed || waiting || busy} onQuiet={onQuiet} anotherAccount={detail.anotherAccountDemo} onAnotherAccount={onAnotherAccount} technicalDraft={!!detail.articulatorDemoDraft} onTechnicalDraft={() => { setNotice(null); d.fill(detail.articulatorDemoDraft ?? ""); composerRef.current?.focus(); }} incompleteDraft={!!detail.nextStepDemoDraft} onIncompleteDraft={() => { setNotice(null); clearNextStep(); d.fill(detail.nextStepDemoDraft ?? ""); composerRef.current?.focus(); }} />}
+          {simulator && <MoreMenu quiet={detail.customerQuiet} disabled={closed || waiting || busy} onQuiet={onQuiet} anotherAccount={detail.anotherAccountDemo} onAnotherAccount={onAnotherAccount} onDemoEmail={onDemoEmail} busy={busy} technicalDraft={!!detail.articulatorDemoDraft} onTechnicalDraft={() => { setNotice(null); d.fill(detail.articulatorDemoDraft ?? ""); composerRef.current?.focus(); }} incompleteDraft={!!detail.nextStepDemoDraft} onIncompleteDraft={() => { setNotice(null); clearNextStep(); d.fill(detail.nextStepDemoDraft ?? ""); composerRef.current?.focus(); }} />}
         </span>
       </div>
       <InquiryBar inquiries={detail.inquiries} active={detail.activeInquiry} canAdd={!closed && !waiting} onSelect={onSelectInquiry} onAdd={onAddInquiry} />

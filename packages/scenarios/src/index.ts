@@ -11,6 +11,7 @@ import { SimNric, SimPhone } from "./simIdentity.js";
 import { KbFile, LiveFile, liveIssues } from "./live.js";
 import { AgentActivityFile, agentActivityIssues } from "./agentActivity.js";
 import { ChannelsFile, ScenarioChannel } from "./channels.js";
+import { DemoSetsFile, demoSetsIssues } from "./demoSets.js";
 
 export * from "./replyRules.js";
 export * from "./live.js";
@@ -20,6 +21,7 @@ export * from "./articulate.js";
 export * from "./nextStep.js";
 export * from "./agentActivity.js";
 export * from "./channels.js";
+export * from "./demoSets.js";
 
 /** Scenario content for the simulator, the seed and the tests. One source: packages/scenarios/data/*.yaml. */
 export const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "data");
@@ -41,8 +43,13 @@ export const ChatScenario = z.object({
   channel: ScenarioChannel.default("whatsapp"),
   /** scripted: the simulator plays it when the agent goes Available. on_demand: only when the presenter asks (Customer Sends an Email (Demo)). */
   arrival: z.enum(["scripted", "on_demand"]).default("scripted"),
-  /** Email scenarios: the subject of the customer's first email; replies go as "Re: <subject>". */
+  /** Email scenarios: the subject of the customer's first email; replies go as "Re: <subject>". Also needed when a demo set sends the scenario by email. */
   email: z.object({ subject: z.string().min(1).max(200) }).optional(),
+  /**
+   * Demo Control Center (docs/behavioral-intelligence.md section 7): the customer's first message (step 0 lines) when a demo set puts the
+   * scenario on another channel, so an email greeting reads like an email. Without it, the step 0 lines are used on every channel.
+   */
+  greetingByChannel: z.object({ whatsapp: z.array(Msg).min(1), live_chat: z.array(Msg).min(1), email: z.array(Msg).min(1) }).partial().optional(),
   customer: z.object({
     fullName: z.string(),
     maskedName: z.string(),
@@ -418,6 +425,10 @@ export function loadScenarios() {
     .map((f) => ChatScenario.parse(read(f)))
     .sort((a, b) => a.chatId.localeCompare(b.chatId));
   for (const c of chats) if (c.channel === "email" && !c.email) throw new Error(`${c.id}: an email scenario needs email.subject`);
+  // The API counts a step's expected replies from the scenario as written, so a channel greeting keeps step 0's number of lines.
+  for (const c of chats)
+    for (const [ch, lines] of Object.entries(c.greetingByChannel ?? {}))
+      if (lines && lines.length !== (c.steps[0]?.customerReplies ?? []).length) throw new Error(`${c.id}: greetingByChannel.${ch} must have as many lines as step 0`);
   const reminders = RemindersFile.parse(read("reminders.yaml"));
   const leaks = reminderNameLeaks(reminders, chats);
   if (leaks.length) throw new Error(`reminders.yaml must not name a customer: ${leaks.join(" | ")}`);
@@ -455,6 +466,9 @@ export function loadScenarios() {
   const articulate = ArticulateFile.parse(read("articulate.yaml"));
   const articulateProblems = articulateIssues(articulate, articulator, [...scriptedAgentTexts(chats), ...kb.articles.map((a) => ({ where: `kb ${a.id} agentAnswer`, text: a.agentAnswer }))]);
   if (articulateProblems.length) throw new Error(`articulate.yaml: ${articulateProblems.join(" | ")}`);
+  const demo = DemoSetsFile.parse(read("demo-sets.yaml"));
+  const demoProblems = demoSetsIssues(demo, chats);
+  if (demoProblems.length) throw new Error(`demo-sets.yaml: ${demoProblems.join(" | ")}`);
   const agentActivity = AgentActivityFile.parse(read("agent-activity.yaml"));
   const activityProblems = agentActivityIssues(agentActivity);
   if (activityProblems.length) throw new Error(`agent-activity.yaml: ${activityProblems.join(" | ")}`);
@@ -476,7 +490,26 @@ export function loadScenarios() {
     auditTrail,
     agentActivity,
     channels: ChannelsFile.parse(read("channels.yaml")),
+    demo,
   };
+}
+
+/** True for the scripted Pulse Check step: step 1, with an Airis message tagged Pulse Check ("Are you still there?"). */
+export const isPulseCheckStep = (sc: Pick<ChatScenario, "steps">, idx: number) => idx === 1 && (sc.steps[1]?.messages ?? []).some((m) => /Pulse Check/i.test(m.tag ?? ""));
+
+/**
+ * A scenario as a demo set plays it: on the set's channel, under this run's chat id, with the greeting for that channel
+ * (greetingByChannel) as its step 0 lines. On a channel without Pulse Check (the API's channelRules says so; Email), the customer has
+ * no "Yes, still here." to give, so the Pulse Check step's lines are dropped. Everything else is the scenario as written.
+ */
+export function playedScenario(sc: ChatScenario, channel: ScenarioChannel, chatId: string, opts: { pulseCheck: boolean } = { pulseCheck: true }): ChatScenario {
+  const greeting = sc.greetingByChannel?.[channel];
+  const steps = sc.steps.map((st, i) => {
+    if (i === 0 && greeting) return { ...st, customerReplies: greeting };
+    if (!opts.pulseCheck && isPulseCheckStep(sc, i)) return { ...st, customerReplies: [] };
+    return st;
+  });
+  return { ...sc, channel, chatId, steps };
 }
 
 /**

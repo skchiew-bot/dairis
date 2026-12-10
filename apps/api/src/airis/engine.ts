@@ -18,7 +18,7 @@ import { airisOf, DEFAULTS, parseTicketDraft, expectedReplies, findTaggedStep, h
 import { patchArticulator, patchState, stateOf } from "./state.js";
 import { articulateDraft, articulatorCheck, keepDraft, matchArticulated, offeredFor, recordFeedback } from "../articulator/service.js";
 import { draftHash } from "../articulator/rules.js";
-import { findAll } from "@dairis/scenarios";
+import { findAll, isPulseCheckStep } from "@dairis/scenarios";
 import { classify, playbookKey, playbookRun } from "../gold/brief.js";
 import { chatInput, chatMeta, consolidationOn, customerMessageCount } from "../replies/context.js";
 import { logIntervention } from "../replies/history.js";
@@ -214,6 +214,14 @@ export class Engine {
   private async runStep(chat: ChatRow, sc: ChatScenario, idx: number, trigger: string) {
     const step = sc.steps[idx];
     this.enterStep(chat.id, idx);
+    // A Demo Control Center set can put a scripted chat on Email, which has no Pulse Check: the greeting step is passed over unsent,
+    // as complete (the customer owes no "Yes, still here."), so its suggestion is ready for the agent's first reply.
+    if (isPulseCheckStep(sc, idx) && !channelRules(chat.channel).pulseCheck) {
+      patchState(this.ctx.db, chat.id, { replies: expectedReplies(sc, idx) });
+      this.audit(AIRIS, "airis.step_run", chat.id, { step: idx, trigger, skipped: "no_pulse_check", channel: chat.channel });
+      await this.settle(chat.id);
+      return;
+    }
     for (const m of step.messages ?? []) if (m.from === "airis") postMessage(this.ctx, chat.id, "airis", m.text, m.tag ?? null);
     if (idx === 1 && (step.messages ?? []).some((m) => /Pulse Check/i.test(m.tag ?? ""))) this.ctx.bus.publish({ type: "airis.pulse_sent", chatId: chat.id });
     this.audit(AIRIS, "airis.step_run", chat.id, { step: idx, trigger });

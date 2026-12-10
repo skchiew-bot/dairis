@@ -85,7 +85,7 @@ function Screen({ agentId, agentName, token }: { agentId: string; agentName: str
           ) : (
             <Conversation detail={detail.data} panel={panel} revealed={wb.revealed} revealNote={wb.revealNote} actionNote={wb.actionNote} busy={wb.busy} agentName={agentName.split(" ")[0]}
               onReveal={wb.reveal} onSend={wb.send} onSendHeldNow={wb.sendHeldNow} onEditHeld={wb.editHeld} debounceSeconds={wb.debounceSeconds} onAct={wb.act} onClose={wb.close} onQuiet={wb.setQuiet}
-              onSelectInquiry={(n) => void wb.chooseInquiry(n)} onAddInquiry={() => wb.openFinder()} onLookUp={(query, messageId) => wb.openFinder({ query, messageId })} onAnotherAccount={() => void wb.askAnother()} onKeep={(h) => void wb.keepMine(h)} onSetWaiting={(on) => void wb.setWaitingOn(on)} waitingNote={wb.waitingNote}
+              onSelectInquiry={(n) => void wb.chooseInquiry(n)} onAddInquiry={() => wb.openFinder()} onLookUp={(query, messageId) => wb.openFinder({ query, messageId })} onAnotherAccount={() => void wb.askAnother()} onDemoEmail={() => void wb.sendDemoEmail()} onKeep={(h) => void wb.keepMine(h)} onSetWaiting={(on) => void wb.setWaitingOn(on)} waitingNote={wb.waitingNote}
               onDraftEmpty={setDraftEmpty} onOpenChat={wb.select} />
           )}
         </main>
