@@ -17,10 +17,10 @@ export function elapsedLabel(totalSeconds: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
-/** The short inbox note for a customer burst: "4 messages in 20 s". */
+/** The short inbox note for a customer burst: "4 messages in 20 s". At least 1 s, as the API's burst text counts it. */
 export function burstNote(burst: Pick<CustomerBurst, "count" | "firstAt" | "lastAt">): string {
-  const span = Math.max(0, Math.round((Date.parse(burst.lastAt) - Date.parse(burst.firstAt)) / 1000));
-  return `${burst.count} messages in ${Number.isFinite(span) ? span : 0} s`;
+  const span = Math.max(1, Math.round((Date.parse(burst.lastAt) - Date.parse(burst.firstAt)) / 1000));
+  return `${burst.count} messages in ${Number.isFinite(span) ? span : 1} s`;
 }
 
 /**
