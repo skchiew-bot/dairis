@@ -5,6 +5,7 @@ import { liveScenario, type ChatScenario, type LiveIdentity, type LivePersona } 
 import type { World } from "@dairis/contracts";
 import type { AppContext, Db } from "../context.js";
 import { tokenOf } from "../auth/sessions.js";
+import { liveTicketIds } from "./history.js";
 
 /** Live mode (docs/live-ewallet.md section 2). A session serves one world; a chat belongs to one world; a chat of the other world is 404. */
 
@@ -52,7 +53,8 @@ export function liveScenarioOf(ctx: AppContext, chat: { id?: string; customerId?
   if (hit) return hit;
   const row = customerId ? ctx.db.select().from(schema.customers).where(eq(schema.customers.id, customerId)).get() : undefined;
   const identity: LiveIdentity = row ? identityOf(row) : { fullName: "Customer C.", maskedName: "C•••••• C.", initials: "CC", nricFull: "900101-18-0000", nricMasked: "900101-18-••••", phoneFull: "+60 12-000 0000", phoneMasked: "+60 12-••• 0000", email: "customer@example.com", replyPace: "normal" };
-  const sc = liveScenario(ctx.scenarios.live, persona, identity);
+  // The customer's history tickets (docs/live-ewallet.md, Customer History) can carry other ids than the YAML: the Case Check names the customer's own.
+  const sc = liveScenario(ctx.scenarios.live, persona, identity, customerId ? liveTicketIds(ctx, customerId, persona) : {});
   byKey.set(key, sc);
   return sc;
 }

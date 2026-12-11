@@ -10,6 +10,7 @@ import { parseHandover } from "../airis/scripts.js";
 import { patchState } from "../airis/state.js";
 import { serialQueue } from "../quality/format.js";
 import { LIVE_CUSTOMER_PREFIX } from "./world.js";
+import { createLiveHistory } from "./history.js";
 
 /** Live mode arrivals (docs/live-ewallet.md section 4). The API creates the customer and the chat; the simulator posts the opener through the WhatsApp webhook. */
 
@@ -154,6 +155,8 @@ export class LiveArrivals {
     const chatId = `L-${m}`;
 
     ctx.db.insert(schema.customers).values({ id: customerId, nameMasked: identity.maskedName, nameFull: identity.fullName, nricMasked: identity.nricMasked, nricFull: identity.nricFull, phoneMasked: identity.phoneMasked, phoneFull: identity.phoneFull, account: accountLabel(live, persona), address: null, accountNo: null, email: identity.email, passportMasked: null, passportFull: null }).run();
+    // Customer history (docs/live-ewallet.md): the persona's earlier contacts and tickets, written before anything reads this customer's scenario.
+    createLiveHistory(ctx, customerId, persona, this.clock());
     ctx.db.insert(schema.chats).values({ id: chatId, customerId, agentId: null, scenarioId: persona.id, world: "ewallet", section: "warm", step: 0, verified: false, emotion: null, closeReason: null, caseAction: null, createdAt: now }).run();
     patchState(ctx.db, chatId, { livePace: identity.replyPace });
 

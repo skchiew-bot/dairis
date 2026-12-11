@@ -124,15 +124,16 @@ personas:
       - A RM 100 reload by FPX online banking failed two days ago, and the bank account was still charged.
       - The money has not come back to the bank account or the wallet.
       - The customer has already waited two days.
+      - Yesterday the customer chatted with Sutera Pay Care about the same reload. A Reload Investigation was raised and then closed as resolved, but the money still has not come back.
     kbArticles: [KB-SP-02, KB-SP-13]
     caseCheck:
-      verdict: New Case
-      tone: ok
+      verdict: Reopened Case
+      tone: amber
       explanation: |-
-        Verdict: new case, no earlier ticket for this reload.
-        Why: a failed RM 100 reload that was charged two days ago, still inside the 3 working day automatic reversal.
-        Action: check the reload status and raise a Reload Investigation if it does not reverse.
-        Confidence: 90%
+        Verdict: reopen DEMO-910201. This is not a new case.
+        Why: the same failed RM 100 reload the customer reported yesterday, and the Reload Investigation was closed as resolved while the money has still not come back.
+        Action: reopen the Reload Investigation and give the refund timeline. Do not raise a second ticket.
+        Confidence: 93%
     # No Next Step (docs/next-step-audit-trail.md): demoDraft misses the next step; verified.insert completes it. Facts from this persona and its KB articles only.
     nextStep:
       mustMention:
@@ -149,7 +150,25 @@ personas:
       Summary: RM 100 reload failed two days ago but the bank account was charged
       Intent: failed_reload
       Language: English
-    lastConversation: "No earlier contact in the last 90 days"
+    lastConversation: "Yesterday · WhatsApp: the same failed RM 100 reload, Reload Investigation DEMO-910201 closed as resolved"
+    # Customer history (docs/live-ewallet.md, Customer History): created in the local database when the customer arrives. Fictional; times are before the arrival.
+    history:
+      headline: 3 contacts · 1 channel · 2 days
+      contacts:
+        - ago: 2d
+          channel: WhatsApp self-service
+          summary: Reload status checked for the RM 100 FPX reload · Shown as failed, told it reverses by itself
+        - ago: 1d
+          channel: WhatsApp
+          summary: Says the bank was charged for the failed RM 100 reload · Reload Investigation DEMO-910201 raised, then closed as resolved
+          ticket: DEMO-910201
+      tickets:
+        - id: DEMO-910201
+          status: resolved
+          category: Reload › Reload Investigation
+          title: Reload Investigation · RM 100 FPX reload
+          opened: 1d
+          closed: 20h
     openers:
       - You people are useless. I reloaded RM 100 two days ago, it failed, and my bank still took the money. Sort it out.
       - Your stupid app took RM 100 from my bank two days ago and the reload failed. Where is my money?
@@ -450,12 +469,12 @@ personas:
       - The customer says the late payment was a bank mistake, but has no proof.
     kbArticles: [KB-SP-07, KB-SP-06]
     caseCheck:
-      verdict: New Case
+      verdict: Follow-Up on Open Case
       tone: amber
       explanation: |-
-        Verdict: new case, there is no earlier case to link.
+        Verdict: follow-up on DEMO-920401, the goodwill waiver of 4 months ago, which stays open for its 12 month window. Not a new case.
         Why: the customer's second late fee waiver request in 4 months, so it needs supervisor approval.
-        Action: explain the rule, and open a case to ask a supervisor.
+        Action: attach this chat to DEMO-920401, explain the rule, and ask a supervisor to approve or decline.
         Confidence: 91%
     # No Next Step (docs/next-step-audit-trail.md): demoDraft misses the next step; verified.insert completes it. Facts from this persona and its KB articles only.
     nextStep:
@@ -473,7 +492,20 @@ personas:
       Summary: Second late fee waiver request in 4 months
       Intent: fee_waiver
       Language: English
-    lastConversation: "4 months ago · Chat: PayLater late fee of RM 10 waived as goodwill"
+    lastConversation: "4 months ago · Chat: PayLater late fee of RM 10 waived as goodwill (DEMO-920401)"
+    history:
+      headline: 2 contacts · 1 channel · 122 days
+      contacts:
+        - ago: 122d
+          channel: WhatsApp
+          summary: PayLater late fee of RM 10 waived as goodwill · Waiver recorded on DEMO-920401 for 12 months
+          ticket: DEMO-920401
+      tickets:
+        - id: DEMO-920401
+          status: open
+          category: PayLater › Fee Waiver
+          title: Goodwill Waiver · PayLater late fee, 12 month record
+          opened: 122d
     openers:
       - Hi, I want my RM 10 PayLater late fee waived again. The payment was late because of my bank.
       - Hello, can you remove the RM 10 late fee on my PayLater? It was not my fault this time.
@@ -502,15 +534,16 @@ personas:
       - A caller said to be from a parcel company said a package had illegal items and asked for a transfer to clear it.
       - The customer transferred RM 1,200 by DuitNow about 20 minutes ago.
       - The customer has not shared a PIN or OTP, and has not called the police yet.
+      - About 10 minutes ago the customer filed a dispute for the transfer in the app and has not heard back yet.
     kbArticles: [KB-SP-05, KB-SP-04]
     caseCheck:
-      verdict: New Case
+      verdict: Follow-Up on Open Case
       tone: alert
       explanation: |-
-        Verdict: new case, no earlier contact about this transfer.
-        Why: a RM 1,200 DuitNow transfer made about 20 minutes ago to a caller posing as a parcel agent.
-        Action: freeze the wallet at once, and tell the customer to call 997.
-        Confidence: 96%
+        Verdict: follow-up on DEMO-930301, the dispute filed in the app 10 minutes ago, which is still open. Not a new case.
+        Why: the same RM 1,200 DuitNow transfer, made about 20 minutes ago to a caller posing as a parcel agent.
+        Action: attach this chat to DEMO-930301, freeze the wallet at once, and tell the customer to call 997.
+        Confidence: 95%
     # No Next Step (docs/next-step-audit-trail.md): demoDraft misses the next step; verified.insert completes it. Facts from this persona and its KB articles only.
     nextStep:
       mustMention:
@@ -527,7 +560,20 @@ personas:
       Summary: Transferred RM 1,200 to a so-called parcel agent after a phone call
       Intent: scam_report
       Language: English
-    lastConversation: "No earlier contact in the last 90 days"
+    lastConversation: "10 minutes ago · In-app form: dispute filed for the RM 1,200 DuitNow transfer (DEMO-930301)"
+    history:
+      headline: 2 contacts · 2 channels · Today
+      contacts:
+        - ago: 10m
+          channel: In-app form
+          summary: Dispute filed for a RM 1,200 DuitNow transfer to a so-called parcel agent · Open as DEMO-930301
+          ticket: DEMO-930301
+      tickets:
+        - id: DEMO-930301
+          status: open
+          category: Payments › Dispute
+          title: Dispute · RM 1,200 DuitNow transfer
+          opened: 10m
     openers:
       - Please help me. I just transferred RM 1,200 to a parcel agent who called me. I think it is a scam.
       - I think I got scammed. A caller said my parcel has illegal items and I sent RM 1,200 by DuitNow 20 minutes ago.

@@ -111,16 +111,16 @@ describe("Case Check in Live", () => {
     expect((await get(`/v1/customers/${customerId}/journey`, await simulatorToken())).statusCode).toBe(404);
   });
 
-  it("every Live verdict is New Case, and the repeat waiver says why it needs a supervisor", async () => {
+  it("a persona without customer history is a New Case, and the repeat waiver follows up its earlier waiver and says why it needs a supervisor", async () => {
     const s = loadScenarios();
-    for (const p of s.live.personas) expect(p.caseCheck.verdict, p.id).toBe("New Case");
+    for (const p of s.live.personas.filter((x) => !x.history)) expect(p.caseCheck.verdict, p.id).toBe("New Case");
     const repeat = s.live.personas.find((p) => p.id === "waiver_repeat")!;
     expect(repeat.caseCheck.explanation).toMatch(/second late fee waiver request in 4 months/);
     expect(repeat.caseCheck.explanation).toMatch(/supervisor approval/);
     const { live, a, chat } = await arriveAs("waiver_repeat");
     const j = Journey.parse((await get(`/v1/customers/${chat().customerId}/journey`, live)).json());
-    expect(j.caseCheck).toMatchObject({ verdict: "New Case", action: "new" });
-    expect(OpenCaseResponse.parse((await post(`/v1/chats/${a.chatId}/case`, { action: "new" }, live)).json()).ticketId).toMatch(/^DEMO-/);
+    expect(j.caseCheck).toMatchObject({ verdict: "Follow-Up on Open Case", action: "follow_up", linkedTicket: "DEMO-920401", linkedTicketStatus: "open" });
+    expect(OpenCaseResponse.parse((await post(`/v1/chats/${a.chatId}/case`, { action: "follow_up" }, live)).json()).ticketId).toBe("DEMO-920401");
   });
 });
 

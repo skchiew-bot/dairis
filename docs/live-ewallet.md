@@ -218,3 +218,34 @@ A Live customer the agent leaves unanswered writes again on their own (`chase` i
 - **Queue:** a customer still waiting for a free slot asks once (`queueLine`), `everySeconds` after the second Kept Warm message.
 - **Path:** the simulator polls `POST /v1/simulator/live/chase` with each Live tick (204 when none is due) and posts the text through the WhatsApp webhook, so emotion, abuse checks and the audit run as usual. Each chase is claimed before it is written and audited as `live.customer_chased` `{ number, queued, waitedSeconds, source }`. No chase after `MAX_CUSTOMER_TURNS` or while the customer is quiet.
 - Tests: `apps/api/src/live-chase.test.ts`.
+
+## Customer History
+
+A Live customer can arrive with an earlier history, so Case Check is not always New Case. This replaces "every Live verdict is `New Case`" in the Case Check section above: a persona with no history is still a New Case.
+
+- **In the YAML.** A persona in `live-ewallet.yaml` may carry `history` (fictional, never hard-coded in code):
+  - `headline`: the Customer Journey headline;
+  - `contacts`: earlier contacts, each with `ago` (how long before the customer arrives: `10m`, `20h`, `122d`), `channel`, `summary` and an optional `ticket`;
+  - `tickets`: earlier `DEMO-9xxxxx` tickets, each with `id`, `status` (`open`, `resolved` or `disputed`), `category`, `title` (how the Agent Brief lists an open ticket), `opened` and, for a resolved or disputed ticket, `closed`.
+  The persona's `caseCheck` names the linked ticket on its Verdict line, as in the Simulator, and its `facts` and `lastConversation` tell the AI customer about it.
+- **The personas with history.**
+
+  | Persona | History | Verdict |
+  |---|---|---|
+  | `abusive_reload` | 2 days ago a self-service status check; yesterday a WhatsApp chat about the same failed reload, Reload Investigation `DEMO-910201` raised and closed as resolved 20 hours ago | Reopened Case: reopen `DEMO-910201` |
+  | `waiver_repeat` | 122 days ago the first late fee waived as goodwill, recorded on `DEMO-920401`, which stays open for its 12 month window | Follow-Up on Open Case: attach to `DEMO-920401`; the second waiver needs supervisor approval |
+  | `scam_victim` | 10 minutes ago a dispute filed by in-app form for the same RM 1,200 transfer, `DEMO-930301`, still open | Follow-Up on Open Case: attach to `DEMO-930301` |
+
+  Every other persona has no history and stays New Case.
+- **On arrival.** When `POST /v1/simulator/live/next` creates a Live customer, the API writes the persona's tickets and contacts to the local database (`tickets` and `contacts`, no schema change), dated back from the arrival time, in the Live world only (the customer is `cus-live-…`). It audits `live.history_created` with the `LiveHistoryCreated` contract (`packages/contracts`): customer id, persona, the number of contacts, and each YAML ticket id with the id the customer got. Ids and counts only, no customer text. Code: `apps/api/src/live/history.ts`.
+- **Unique tickets.** History ticket ids sit in the range `DEMO-900000` to `DEMO-999999`, which nothing else uses. The first customer of a persona gets the YAML id; a later customer of the same persona gets the next free id in the range (`DEMO-910202`, …). The customer's own ids are read back from their history contacts (`cus-live-NNNN-hN`), so their Case Check, open tickets and last conversation name their own ticket, also after a restart. Generated New Case ids do not count the history tickets, so the Simulator's ticket ids never move.
+- **What sees it.**
+  - The Customer Journey card lists the earlier contacts with the ticket and its status, then today's chat; the day count runs to today's real date.
+  - Case Check shows the persona's verdict, reasons and confidence, with Previous Case and its status. The button matches it: **Open a New Case**, **Reopen DEMO-…** or **Attach to DEMO-…**. `POST /v1/chats/{id}/case` accepts only the persona's action (409 otherwise) and writes `case.opened`. Reopen puts the closed ticket back to open; Follow-Up leaves the open ticket as it is. The chat's assignment event carries the same Case Check.
+  - The Agent Brief lists the customer's open history tickets and the last conversation, and So Far says "Case DEMO-… reopened" or "Attached to case DEMO-…".
+  - Close Chat works as in the Simulator: Resolved resolves the linked ticket and sends the survey for it; a case that stays open (Not Resolved, the abuse policy, or a No Response close on a Reopen or Follow-Up) holds the survey.
+- **Validation.** `liveIssues` checks that history ticket ids are unique across all personas and in the `DEMO-9xxxxx` range, that every contact cites one of the persona's own tickets and every ticket is cited by a contact, that a resolved or disputed ticket has a `closed` time no earlier than `opened` and an open one has none, that the explanation names only the persona's own tickets, and that the verdict matches the history: a Reopen names a closed (resolved or disputed) ticket, a Follow-Up an open one, and a persona without history can only be a New Case.
+- **The Simulator** is unchanged: its seeded history, verdicts and ticket ids are the same.
+- **Mock and offline.** Nothing here calls a model, so it works on the Mock provider with Wi-Fi off.
+
+Tests: `apps/api/src/liveHistory.test.ts` and the Case Check tests in `apps/api/src/liveGaps.test.ts`.
