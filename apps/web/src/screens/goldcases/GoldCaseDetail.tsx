@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { PolicyCaption } from "./goldWorld";
 import type { GoldCaseDetail, GoldVersionView } from "@dairis/contracts";
 import { decideGoldCase, getGoldCase, withdrawGoldCase } from "../../api/client";
 import { Link } from "../../router";
@@ -89,6 +90,7 @@ export function GoldCaseDetailPage({ id, can, assignedToMe, refreshKey, onChange
         <Link to="/gold-cases">Back to Library</Link>
       </div>
       <span className="caption">{g.categoryLabel} › {g.scenarioLabel} · {g.sourceTypeLabel}{g.sourceRef ? ` · ${g.sourceRef}` : ""} · Submitted by {g.submittedBy}{g.approvedBy ? ` · Approved by ${g.approvedBy}` : ""}{g.lastApprovedAt ? ` · Last approved ${dateLabel(g.lastApprovedAt)}` : ""}</span>
+      <PolicyCaption />
       {flash && <div role="status" className="gc-notice gc-notice-ok">{flash}</div>}
       {g.status === "returned" && g.reviewNotes && <Notice tone="watch"><strong>Returned:</strong> {g.reviewNotes}</Notice>}
       {g.status === "withdrawn" && g.reviewNotes && <Notice tone="alert"><strong>Withdrawn:</strong> {g.reviewNotes}</Notice>}

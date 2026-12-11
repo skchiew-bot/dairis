@@ -218,3 +218,26 @@ A Live customer the agent leaves unanswered writes again on their own (`chase` i
 - **Queue:** a customer still waiting for a free slot asks once (`queueLine`), `everySeconds` after the second Kept Warm message.
 - **Path:** the simulator polls `POST /v1/simulator/live/chase` with each Live tick (204 when none is due) and posts the text through the WhatsApp webhook, so emotion, abuse checks and the audit run as usual. Each chase is claimed before it is written and audited as `live.customer_chased` `{ number, queued, waitedSeconds, source }`. No chase after `MAX_CUSTOMER_TURNS` or while the customer is quiet.
 - Tests: `apps/api/src/live-chase.test.ts`.
+
+## Gold Cases
+
+Gold Cases and Playbooks now serve the session's world, like chats, surveys and evaluations. Live shows Sutera Pay's own Gold Cases, and the Simulator keeps the Kirana Mobile set exactly as before.
+
+- **Worlds.** `gold_cases` and `playbooks` have a `world` column (`telco` or `ewallet`), in both `schema.ts` and `ddl.ts`. Every `/v1/gold-cases*` and `/v1/playbooks*` route reads the world from the session (`sessionWorld`). A Gold Case or playbook of the other world is 404 on every read and write: detail, revision, decision, withdrawal and STP flag. The library, the Review Queue, the taxonomy, the teams, the nomination sources and the prefill also serve one world only. In Agent Assist, a Live chat opens only Live playbooks and Gold Cases, and a Simulator chat only Simulator ones.
+- **Seed (`packages/scenarios/data/gold-cases-sutera-pay.yaml`, fictional).**
+  - Brand, captions and id prefixes (`GC-SP-` and `PB-SP-`, so Live ids never meet `GC-0nn`).
+  - The team: `Sutera Pay Care`.
+  - The taxonomy. Each scenario lists the personas it covers and its Sutera Pay article.
+  - Two earlier closed Live cases (persona and date only, no customer data).
+  - Four Gold Cases: three approved and one, `GC-SP-004`, pending for Aisyah.
+  - Two approved playbooks: Fee Waiver Request (`PB-SP-001`) and Scam Transfer Response (`PB-SP-002`).
+
+  `liveGoldIssues` in `packages/scenarios` checks the file when it loads. It must place every persona in exactly one scenario and cite only Sutera Pay articles, people from `staff:` and the Live team. Its ids must use the Live prefixes and never a Simulator id. A playbook may link only approved Live Gold Cases in its own category, and a resolved case must cite a historical Live case. No text may name Kirana or hold an NRIC, phone number, email address or postcode. The seed adds no tickets or customers, so the Simulator's start state and generated case ids are unchanged.
+- **Sources.** In Live, a resolved case is a closed Live chat: a resolved `DEMO-…` ticket of a Live customer, mapped to its scenario through the chat's persona. The seeded historical cases are also offered. Live has no QA review, so it lists no QA reviewed interactions. The Simulator never offers a Live ticket.
+- **People.** The same demo people work in both worlds. In Live their team reads `Sutera Pay Care`. **Switch Demo User** works in Live too: `POST /v1/auth/live/switch { agentId }` needs a Live session, returns a Live session for that person and is audited `auth.live_switched`. A second person can therefore review a Live submission, and the two-person rule is unchanged.
+- **Audit.** Submit, revise, approve, return, withdraw, suspend, STP flag, draft and `gold_case.viewed` write `audit_events` as in the Simulator. Live rows also carry `world: "ewallet"` in the payload. Simulator payloads are unchanged.
+- **Agent Brief.** A Live chat is classified by its persona's Sutera Pay scenario (`classifyLive`). The brief recommends the newest approved, unsuspended Live playbook for that scenario, so a fee waiver chat gets Fee Waiver Request. Now and the recommended article still come from the persona and the Sutera Pay knowledge base. The Simulator's `classify` is unchanged.
+- **Screen.** `GET /v1/gold-cases/world` returns the brand and the captions from the YAML. In Live, the library and the queue end with "Sutera Pay Care · Fictional, for the demo". Gold Case and Playbook pages show "Sutera Pay policy · Fictional, for the demo". In the Simulator the API returns nulls, and the screen keeps "Simulated data only".
+- **Not covered yet.** Draft With Airis for a Live playbook runs on `AI_PROVIDER` (the Mock provider by default), not `AI_PROVIDER_LIVE`. It is metered without a chat, so it does not count against `LIVE_DAILY_BUDGET_RM`.
+
+Tests: `apps/api/src/gold-live.test.ts` (isolation both ways, the seed, closed Live chats as sources, submitting and reviewing with audit, the Agent Brief), `packages/scenarios/src/liveGold.test.ts`, the Live rows in `packages/db/src/db.test.ts`, and `tests/e2e/20-live-gold-cases.spec.ts` on the Live stack.

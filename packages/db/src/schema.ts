@@ -235,6 +235,8 @@ export const goldCases = sqliteTable("gold_cases", {
   liveVersion: integer("live_version"),
   createdBy: text("created_by").notNull(),
   createdAt: text("created_at").notNull(),
+  /** telco (Kirana Mobile, the Simulator) or ewallet (Sutera Pay, Live). Each session sees its own world's Gold Cases only. */
+  world: text("world", { enum: ["telco", "ewallet"] }).notNull().default("telco"),
 });
 
 export const goldCaseVersions = sqliteTable(
@@ -266,6 +268,8 @@ export const playbooks = sqliteTable("playbooks", {
   liveVersion: integer("live_version"),
   createdBy: text("created_by").notNull(),
   createdAt: text("created_at").notNull(),
+  /** telco or ewallet, as gold_cases.world. */
+  world: text("world", { enum: ["telco", "ewallet"] }).notNull().default("telco"),
 });
 
 export const playbookVersions = sqliteTable(

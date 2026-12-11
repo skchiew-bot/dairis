@@ -1,4 +1,4 @@
-import { GoldCaseContent, GoldCaseDetail, GoldCaseList, GoldCaseSummary, GoldVersionView, type GoldCaseSubmission, type GoldWriteResponse } from "@dairis/contracts";
+import { GoldCaseContent, GoldCaseDetail, GoldCaseList, GoldCaseSummary, GoldVersionView, type GoldCaseSubmission, type GoldWriteResponse, type World } from "@dairis/contracts";
 import { writeAudit } from "../audit/index.js";
 import { HttpError, type AppContext } from "../context.js";
 import { historyOf } from "./history.js";
@@ -10,24 +10,26 @@ import { DUPLICATE_AT, similarity } from "./similarity.js";
 import { prefill } from "./sources.js";
 import { canon, headers, insertHeader, insertVersion, latestOf, nextId, pendingOf, refreshHeader, type Ver } from "./store.js";
 import { labels, validateScope } from "./taxonomy.js";
+import { worldTag } from "./scope.js";
 
 type Stored = Omit<GoldCaseContent, "identifiersRemoved">;
 
-export const allGold = (ctx: AppContext): GoldInfo[] => headers(ctx, "gold_case").map((h) => goldInfo(ctx, h.id)!);
+export const allGold = (ctx: AppContext, world: World): GoldInfo[] => headers(ctx, "gold_case", world).map((h) => goldInfo(ctx, h.id, world)!);
 
-export function mustGold(ctx: AppContext, id: string): GoldInfo {
-  const g = goldInfo(ctx, id);
+/** 404 for an unknown id and for a Gold Case of the other world. */
+export function mustGold(ctx: AppContext, id: string, world: World): GoldInfo {
+  const g = goldInfo(ctx, id, world);
   if (!g) throw new HttpError(404, `Gold Case ${id} not found`);
   return g;
 }
 
-export function versionView(ctx: AppContext, v: Ver) {
+export function versionView(ctx: AppContext, v: Ver, world: World) {
   const c = v.content as Stored;
   return GoldVersionView.parse({
     version: v.version,
     status: v.status,
     content: c,
-    ...labels(ctx, c.categoryId, c.scenarioId),
+    ...labels(ctx, c.categoryId, c.scenarioId, world),
     highlightedTurns: v.extra.highlightedTurns ?? [],
     evidence: v.extra.evidence ?? { qaScore: null, maxScore: null, reviewerNotes: null },
     submittedBy: nameOf(ctx, v.submittedBy),
@@ -47,7 +49,7 @@ export function summary(ctx: AppContext, g: GoldInfo): GoldCaseSummary {
     id: g.header.id,
     title: c.title,
     categoryId: c.categoryId,
-    ...labels(ctx, c.categoryId, c.scenarioId),
+    ...labels(ctx, c.categoryId, c.scenarioId, g.header.world),
     scenarioId: c.scenarioId,
     sourceType: g.header.sourceType,
     sourceTypeLabel: SOURCE_TYPE_LABEL[g.header.sourceType!],
@@ -61,7 +63,7 @@ export function summary(ctx: AppContext, g: GoldInfo): GoldCaseSummary {
     teamScope: c.teamScope,
     liveVersion: g.header.liveVersion,
     latestVersion: latestOf(g.versions).version,
-    playbookCount: citing(ctx, g.header.id).filter((p) => p.header.status === "approved").length,
+    playbookCount: citing(ctx, g.header.id, g.header.world).filter((p) => p.header.status === "approved").length,
   });
 }
 
@@ -73,9 +75,9 @@ export interface GoldQuery {
 }
 
 /** Pending first, then approved (newest approval first), then the rest. */
-export function listGold(ctx: AppContext, q: GoldQuery) {
+export function listGold(ctx: AppContext, q: GoldQuery, world: World) {
   const needle = q.q?.trim().toLowerCase();
-  const rows = allGold(ctx).filter((g) => {
+  const rows = allGold(ctx, world).filter((g) => {
     const c = g.shown.content as Stored;
     if (q.categoryId && c.categoryId !== q.categoryId) return false;
     if (q.sourceType && g.header.sourceType !== q.sourceType) return false;
@@ -89,25 +91,26 @@ export function listGold(ctx: AppContext, q: GoldQuery) {
 }
 
 export function detail(ctx: AppContext, g: GoldInfo) {
+  const world = g.header.world;
   const own = (pendingOf(g.versions) ?? g.shown).content as Stored;
   const ownText = `${own.recommendedHandling} ${own.appliesWhen}`;
-  const sameCategory = allGold(ctx)
+  const sameCategory = allGold(ctx, world)
     .filter((o) => o.header.id !== g.header.id && o.live && (o.live.content as Stored).categoryId === own.categoryId)
     .map((o) => {
       const c = o.live!.content as Stored;
       const sim = similarity(ownText, `${c.recommendedHandling} ${c.appliesWhen}`);
-      return { id: o.header.id, title: c.title, scenarioLabel: labels(ctx, c.categoryId, c.scenarioId).scenarioLabel, sourceType: o.header.sourceType, recommendedHandling: c.recommendedHandling, appliesWhen: c.appliesWhen, similarity: sim, hint: sim >= DUPLICATE_AT ? "possible_duplicate" : c.scenarioId === own.scenarioId ? "same_scenario" : null };
+      return { id: o.header.id, title: c.title, scenarioLabel: labels(ctx, c.categoryId, c.scenarioId, world).scenarioLabel, sourceType: o.header.sourceType, recommendedHandling: c.recommendedHandling, appliesWhen: c.appliesWhen, similarity: sim, hint: sim >= DUPLICATE_AT ? "possible_duplicate" : c.scenarioId === own.scenarioId ? "same_scenario" : null };
     })
     .sort((a, b) => b.similarity - a.similarity || a.id.localeCompare(b.id));
   const pending = pendingOf(g.versions);
   return GoldCaseDetail.parse({
     ...summary(ctx, g),
-    live: g.live ? versionView(ctx, g.live) : null,
-    pending: pending ? versionView(ctx, pending) : null,
-    versions: g.versions.map((v) => versionView(ctx, v)),
+    live: g.live ? versionView(ctx, g.live, world) : null,
+    pending: pending ? versionView(ctx, pending, world) : null,
+    versions: g.versions.map((v) => versionView(ctx, v, world)),
     sameCategory,
     history: historyOf(ctx, g.header.id),
-    playbooks: citing(ctx, g.header.id).map((p) => ({ id: p.header.id, title: (p.shown.content as { title: string }).title, status: p.header.status })),
+    playbooks: citing(ctx, g.header.id, world).map((p) => ({ id: p.header.id, title: (p.shown.content as { title: string }).title, status: p.header.status })),
   });
 }
 
@@ -119,12 +122,12 @@ function prepare(ctx: AppContext, person: Person, sourceType: GoldCaseSubmission
     if (sourceRef != null) throw new HttpError(400, "An authored example has no source reference");
     if (!body.exampleContent) throw new HttpError(400, "Write the example or upload a .txt or .md file");
   } else if (!sourceRef) throw new HttpError(400, "Choose the case or interaction to nominate");
-  validateScope(ctx, body.categoryId, body.scenarioId, body.teamScope);
+  validateScope(ctx, body.categoryId, body.scenarioId, body.teamScope, person.world);
 
   let turns: Array<{ id: string; time: string; who: string; text: string }> = [];
   let evidence = { qaScore: null as number | null, maxScore: null as number | null, reviewerNotes: null as string | null };
   if (sourceType !== "authored_example") {
-    const p = prefill(ctx, sourceType, sourceRef!);
+    const p = prefill(ctx, sourceType, sourceRef!, person.world);
     turns = p.turns;
     evidence = p.evidence;
   }
@@ -152,17 +155,17 @@ export function submitGold(ctx: AppContext, person: Person, body: GoldCaseSubmis
   const { content, highlightedTurns, evidence } = prepare(ctx, person, sourceType, sourceRef, fields);
   blockIdentifiers(ctx, person, content, highlightedTurns);
   const reviewer = reviewerFor(ctx, person.id);
-  const id = nextId(ctx, "gold_case");
+  const id = nextId(ctx, "gold_case", person.world);
   const now = new Date().toISOString();
-  insertHeader(ctx, "gold_case", { id, createdBy: person.id, createdAt: now, sourceType, sourceRef: sourceType === "authored_example" ? null : sourceRef });
+  insertHeader(ctx, "gold_case", { id, createdBy: person.id, createdAt: now, world: person.world, sourceType, sourceRef: sourceType === "authored_example" ? null : sourceRef });
   insertVersion(ctx, "gold_case", { parentId: id, version: 1, content, extra: { highlightedTurns, evidence }, submittedBy: person.id, submittedAt: now, assignedReviewer: reviewer.id });
-  const auditId = writeAudit(ctx.db, { actor: person.id, action: "gold_case.submitted", target: id, payload: { version: 1, sourceType, sourceRef: sourceType === "authored_example" ? null : sourceRef, assignedReviewer: reviewer.id, highlights: content.highlights.length } });
+  const auditId = writeAudit(ctx.db, { actor: person.id, action: "gold_case.submitted", target: id, payload: { version: 1, sourceType, sourceRef: sourceType === "authored_example" ? null : sourceRef, assignedReviewer: reviewer.id, highlights: content.highlights.length, ...worldTag(person.world) } });
   return { id, kind: "gold_case", status: "pending_review", version: 1, assignedReviewer: reviewer.name, auditId };
 }
 
 /** POST /v1/gold-cases/{id}/revisions: a new pending version; the approved version stays live until it is approved. */
 export function reviseGold(ctx: AppContext, person: Person, id: string, body: GoldCaseContent): GoldWriteResponse {
-  const g = mustGold(ctx, id);
+  const g = mustGold(ctx, id, person.world);
   if (pendingOf(g.versions)) throw new HttpError(409, "A revision is already waiting for review");
   const { content, highlightedTurns, evidence } = prepare(ctx, person, g.header.sourceType!, g.header.sourceRef, body);
   if (canon(content) === canon(latestOf(g.versions).content)) throw new HttpError(409, "Nothing changed");
@@ -171,6 +174,6 @@ export function reviseGold(ctx: AppContext, person: Person, id: string, body: Go
   const version = latestOf(g.versions).version + 1;
   insertVersion(ctx, "gold_case", { parentId: id, version, content, extra: { highlightedTurns, evidence }, submittedBy: person.id, submittedAt: new Date().toISOString(), assignedReviewer: reviewer.id });
   const status = refreshHeader(ctx, "gold_case", id, g.header.liveVersion);
-  const auditId = writeAudit(ctx.db, { actor: person.id, action: "gold_case.revised", target: id, payload: { version, assignedReviewer: reviewer.id, highlights: content.highlights.length } });
+  const auditId = writeAudit(ctx.db, { actor: person.id, action: "gold_case.revised", target: id, payload: { version, assignedReviewer: reviewer.id, highlights: content.highlights.length, ...worldTag(person.world) } });
   return { id, kind: "gold_case", status, version, assignedReviewer: reviewer.name, auditId };
 }

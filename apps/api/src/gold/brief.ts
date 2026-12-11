@@ -1,6 +1,6 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { schema } from "@dairis/db";
-import { AgentBrief, AssistGoldCase, PlaybookRun, type ChecklistItemState, type GoldReference, type KnowledgeArticleRef } from "@dairis/contracts";
+import { AgentBrief, AssistGoldCase, PlaybookRun, type ChecklistItemState, type GoldReference, type KnowledgeArticleRef, type World } from "@dairis/contracts";
 import { redact, writeAudit } from "../audit/index.js";
 import { HttpError, type AppContext } from "../context.js";
 import { parseHandover } from "../airis/scripts.js";
@@ -8,7 +8,8 @@ import { stateOf, type ChatState } from "../airis/state.js";
 import { nameOf } from "./people.js";
 import { goldInfo, sourceLabelOf } from "./lookup.js";
 import { allPlaybooks, type PbInfo } from "./playbooks.js";
-import { categories, labels, scenarioByIntent } from "./taxonomy.js";
+import { categories, labels, scenarioByIntent, scenarioByPersona } from "./taxonomy.js";
+import { articleRefIn, teamIn, worldTag } from "./scope.js";
 import { articlesForChat } from "../live/enrich.js";
 import { livePersonaOf } from "../live/world.js";
 
@@ -54,12 +55,14 @@ const cut = (s: string) => (s.length > EVIDENCE_CHARS ? `${s.slice(0, EVIDENCE_C
 
 export const playbookKey = (playbookId: string, version: number) => `${playbookId}:v${version}`;
 
-export const articleRef = (ctx: AppContext, id: string | null | undefined): KnowledgeArticleRef | null => {
-  const a = id ? ctx.scenarios.gold.knowledgeArticles.find((k) => k.id === id) : undefined;
-  return a ? { id: a.id, title: a.title, version: a.version, approvedAt: a.approvedAt } : null;
-};
+/** A knowledge article reference in one world (the Simulator's articles by default; Live reads the Sutera Pay knowledge base). */
+export const articleRef = (ctx: AppContext, id: string | null | undefined, world: World = "telco"): KnowledgeArticleRef | null => articleRefIn(ctx, world, id);
 
-const teamOf = (ctx: AppContext, chat: ChatRow) => (chat.agentId ? ctx.db.select({ t: schema.agents.team }).from(schema.agents).where(eq(schema.agents.id, chat.agentId)).get()?.t : undefined);
+/** The assigned agent's team in the chat's world: a Live chat is served by the Live team (Sutera Pay Care). */
+const teamOf = (ctx: AppContext, chat: ChatRow) => {
+  const t = chat.agentId ? ctx.db.select({ t: schema.agents.team }).from(schema.agents).where(eq(schema.agents.id, chat.agentId)).get()?.t : undefined;
+  return t === undefined ? undefined : teamIn(ctx, chat.world, t);
+};
 
 function messagesOf(ctx: AppContext, chatId: string) {
   return ctx.db.select({ sender: schema.messages.sender, text: schema.messages.text }).from(schema.messages).where(eq(schema.messages.chatId, chatId)).orderBy(asc(schema.messages.sentAt), asc(sql`rowid`)).all();
@@ -86,17 +89,27 @@ export function classify(ctx: AppContext, chat: ChatRow, state: ChatState, hando
   return byIntent ? { categoryId: byIntent.category.id, scenarioId: byIntent.scenario.id, label: byIntent.scenario.classification, basis: null } : null;
 }
 
-/** The playbook for a scenario: newest approved, not suspended, with the team in scope. */
-export function playbookFor(ctx: AppContext, scenarioId: string, team: string | undefined): PbInfo | undefined {
+/**
+ * Live (Sutera Pay): a chat is classified by its persona, which sits in one Sutera Pay scenario (gold-cases-sutera-pay.yaml). Always strong,
+ * with no quoted basis. Kept apart from classify(), so nothing else that reads the Simulator classification changes.
+ */
+export function classifyLive(ctx: AppContext, chat: ChatRow): Classification | null {
+  const hit = scenarioByPersona(ctx, chat.scenarioId);
+  return hit ? { categoryId: hit.category.id, scenarioId: hit.scenario.id, label: hit.scenario.classification, basis: null } : null;
+}
+const classifyIn = (ctx: AppContext, chat: ChatRow, state: ChatState, handoverText: string) => (chat.world === "ewallet" ? classifyLive(ctx, chat) : classify(ctx, chat, state, handoverText));
+
+/** The playbook for a scenario: newest approved, not suspended, with the team in scope, in the chat's world. */
+export function playbookFor(ctx: AppContext, scenarioId: string, team: string | undefined, world: World = "telco"): PbInfo | undefined {
   if (!team) return undefined;
-  return allPlaybooks(ctx)
+  return allPlaybooks(ctx, world)
     .filter((p) => p.live && !p.suspendedReason && (p.live.content as Content).scenarioId === scenarioId && (p.live.content as Content).teamScope.includes(team))
     .sort((a, b) => (b.live!.decidedAt ?? "").localeCompare(a.live!.decidedAt ?? "") || b.header.id.localeCompare(a.header.id))[0];
 }
 
 /** A live, in-scope playbook by id, or undefined (not approved, suspended, other team, or the chat has no agent). */
-export function openablePlaybook(ctx: AppContext, id: string, team: string | undefined): PbInfo | undefined {
-  const p = allPlaybooks(ctx).find((x) => x.header.id === id);
+export function openablePlaybook(ctx: AppContext, id: string, team: string | undefined, world: World = "telco"): PbInfo | undefined {
+  const p = allPlaybooks(ctx, world).find((x) => x.header.id === id);
   if (!p?.live || p.suspendedReason || !team || !(p.live.content as Content).teamScope.includes(team)) return undefined;
   return p;
 }
@@ -124,7 +137,7 @@ function signalsOf(ctx: AppContext, chat: ChatRow, state: ChatState, key: string
 }
 
 /** Only system data or the agent completes an item. customer_said gives a suggestion and nothing more. */
-function runItems(ctx: AppContext, c: Content, s: ReturnType<typeof signalsOf>): ChecklistItemState[] {
+function runItems(ctx: AppContext, c: Content, s: ReturnType<typeof signalsOf>, world: World): ChecklistItemState[] {
   const raw = rawItems(c);
   const states = raw.map((r) => {
     const confirmed = s.confirmed[r.id];
@@ -159,7 +172,7 @@ function runItems(ctx: AppContext, c: Content, s: ReturnType<typeof signalsOf>):
       text: r.text,
       kind: r.kind,
       detail: r.detail,
-      article: articleRef(ctx, r.articleId),
+      article: articleRef(ctx, r.articleId, world),
       branches: r.branches,
       status: st.done ? "done" : i === nextIdx ? (needs ? "confirm" : "next") : "pending",
       doneBy: st.done?.doneBy ?? null,
@@ -173,8 +186,8 @@ function runItems(ctx: AppContext, c: Content, s: ReturnType<typeof signalsOf>):
   });
 }
 
-const approvedInScope = (ctx: AppContext, id: string, team: string | undefined) => {
-  const g = goldInfo(ctx, id);
+const approvedInScope = (ctx: AppContext, id: string, team: string | undefined, world: World) => {
+  const g = goldInfo(ctx, id, world);
   return g?.live && team && (g.live.content.teamScope as string[]).includes(team) ? g : null;
 };
 
@@ -208,24 +221,12 @@ export function happenedSoFar(ctx: AppContext, chat: ChatRow, state: ChatState, 
  * airis is the panel's own next step (task title, else next agent action), used when no playbook applies.
  */
 export function buildBrief(ctx: AppContext, chat: ChatRow, state: ChatState, opts: { handoverText: string; briefTopics?: Record<string, string>; airisNext: string | null }): AgentBrief {
-  // Live (Sutera Pay): there are no playbooks or categories. Now is the persona's topic, and the article is the best-matching Sutera Pay policy article.
-  if (chat.world === "ewallet") {
-    const persona = livePersonaOf(ctx, chat.scenarioId);
-    const a = articlesForChat(ctx, chat, 1)[0];
-    return AgentBrief.parse({
-      now: persona?.label ?? "Understanding the conversation",
-      soFar: happenedSoFar(ctx, chat, state),
-      next: opts.airisNext ? { text: opts.airisNext, source: "airis" } : null,
-      classification: null,
-      article: a ? { id: a.id, title: a.title, version: 1, approvedAt: ctx.scenarios.kb.approvedAt } : null,
-      playbook: null,
-      recommendationKey: null,
-    });
-  }
-  const cls = classify(ctx, chat, state, opts.handoverText);
+  const world = chat.world;
+  const live = world === "ewallet";
+  const cls = classifyIn(ctx, chat, state, opts.handoverText);
   const team = teamOf(ctx, chat);
-  const scenario = cls ? categories(ctx).flatMap((c) => c.scenarios).find((s) => s.id === cls.scenarioId) : undefined;
-  const pb = cls ? playbookFor(ctx, cls.scenarioId, team) : undefined;
+  const scenario = cls ? categories(ctx, world).flatMap((c) => c.scenarios).find((s) => s.id === cls.scenarioId) : undefined;
+  const pb = cls ? playbookFor(ctx, cls.scenarioId, team, world) : undefined;
   let playbook: AgentBrief["playbook"] = null;
   let playbookDone: string[] = [];
   let next: AgentBrief["next"] = opts.airisNext ? { text: opts.airisNext, source: "airis" } : null;
@@ -233,7 +234,7 @@ export function buildBrief(ctx: AppContext, chat: ChatRow, state: ChatState, opt
   if (pb?.live && cls) {
     const c = pb.live.content as Content;
     key = playbookKey(pb.header.id, pb.live.version);
-    const items = runItems(ctx, c, signalsOf(ctx, chat, state, key));
+    const items = runItems(ctx, c, signalsOf(ctx, chat, state, key), world);
     const raw = rawItems(c);
     playbookDone = items.flatMap((it, i) => (it.status === "done" ? [raw[i].doneLabel ?? raw[i].text] : []));
     const current = items.find((i) => i.status !== "done");
@@ -242,16 +243,19 @@ export function buildBrief(ctx: AppContext, chat: ChatRow, state: ChatState, opt
       playbookId: pb.header.id,
       version: pb.live.version,
       title: c.title,
-      goldCaseCount: c.goldCaseIds.filter((id) => approvedInScope(ctx, id, team)).length,
+      goldCaseCount: c.goldCaseIds.filter((id) => approvedInScope(ctx, id, team, world)).length,
       progress: { done: items.filter((i) => i.status === "done").length, of: items.length },
     };
   }
+  // Live (Sutera Pay): Now is the persona's topic, and the article is the best-matching Sutera Pay policy article; the playbook is Sutera Pay's own.
+  const persona = live ? livePersonaOf(ctx, chat.scenarioId) : undefined;
+  const liveArticle = live ? articlesForChat(ctx, chat, 1)[0] : undefined;
   return AgentBrief.parse({
-    now: (cls && opts.briefTopics?.[cls.scenarioId]) || cls?.label || "Understanding the conversation",
+    now: live ? (persona?.label ?? "Understanding the conversation") : (cls && opts.briefTopics?.[cls.scenarioId]) || cls?.label || "Understanding the conversation",
     soFar: happenedSoFar(ctx, chat, state, playbookDone),
     next,
     classification: cls ? { categoryId: cls.categoryId, scenarioId: cls.scenarioId, label: cls.label, strength: "strong", basis: cls.basis } : null,
-    article: articleRef(ctx, scenario?.articleId),
+    article: live ? (liveArticle ? { id: liveArticle.id, title: liveArticle.title, version: 1, approvedAt: ctx.scenarios.kb.approvedAt } : null) : articleRef(ctx, scenario?.articleId),
     playbook,
     recommendationKey: playbook ? key : null,
   });
@@ -259,15 +263,16 @@ export function buildBrief(ctx: AppContext, chat: ChatRow, state: ChatState, opt
 
 /** GET /v1/chats/{id}/playbooks/{playbookId}. */
 export function playbookRun(ctx: AppContext, chat: ChatRow, playbookId: string, handoverText: string): PlaybookRun {
+  const world = chat.world;
   const team = teamOf(ctx, chat);
-  const pb = openablePlaybook(ctx, playbookId, team);
+  const pb = openablePlaybook(ctx, playbookId, team, world);
   if (!pb?.live) throw new HttpError(404, "This playbook is not available");
   const state = stateOf(chat);
   const c = pb.live.content as Content;
-  const items = runItems(ctx, c, signalsOf(ctx, chat, state, playbookKey(pb.header.id, pb.live.version)));
-  const cls = classify(ctx, chat, state, handoverText);
+  const items = runItems(ctx, c, signalsOf(ctx, chat, state, playbookKey(pb.header.id, pb.live.version)), world);
+  const cls = classifyIn(ctx, chat, state, handoverText);
   const applies = cls?.scenarioId === c.scenarioId;
-  const lab = labels(ctx, c.categoryId, c.scenarioId);
+  const lab = labels(ctx, c.categoryId, c.scenarioId, world);
   return PlaybookRun.parse({
     chatId: chat.id,
     playbookId: pb.header.id,
@@ -284,7 +289,7 @@ export function playbookRun(ctx: AppContext, chat: ChatRow, playbookId: string, 
     escalateWhen: c.escalateWhen,
     closeWhen: c.closeWhen,
     references: c.goldCaseIds.flatMap((id) => {
-      const g = approvedInScope(ctx, id, team);
+      const g = approvedInScope(ctx, id, team, world);
       return g ? [reference(g)] : [];
     }),
     automationAuthorised: false,
@@ -293,18 +298,19 @@ export function playbookRun(ctx: AppContext, chat: ChatRow, playbookId: string, 
 
 /** GET /v1/chats/{id}/gold-cases/{goldCaseId}: approved, in team scope, redacted again on the way out. Audited gold_case.viewed. */
 export function assistGoldCase(ctx: AppContext, chat: ChatRow, goldCaseId: string, handoverText: string): AssistGoldCase {
+  const world = chat.world;
   const team = teamOf(ctx, chat);
-  const g = approvedInScope(ctx, goldCaseId, team);
+  const g = approvedInScope(ctx, goldCaseId, team, world);
   if (!g) throw new HttpError(404, "This Gold Case is not available");
   const c = g.live!.content;
   const state = stateOf(chat);
-  const cls = classify(ctx, chat, state, handoverText);
-  const pb = cls ? playbookFor(ctx, cls.scenarioId, team) : undefined;
-  const scenarioArticle = (id: string) => categories(ctx).flatMap((x) => x.scenarios).find((s) => s.id === id)?.articleId;
-  const article = articleRef(ctx, (pb?.live ? scenarioArticle((pb.live.content as Content).scenarioId) : null) ?? scenarioArticle(c.scenarioId));
-  const lab = labels(ctx, c.categoryId, c.scenarioId);
+  const cls = classifyIn(ctx, chat, state, handoverText);
+  const pb = cls ? playbookFor(ctx, cls.scenarioId, team, world) : undefined;
+  const scenarioArticle = (id: string) => categories(ctx, world).flatMap((x) => x.scenarios).find((s) => s.id === id)?.articleId;
+  const article = articleRef(ctx, (pb?.live ? scenarioArticle((pb.live.content as Content).scenarioId) : null) ?? scenarioArticle(c.scenarioId), world);
+  const lab = labels(ctx, c.categoryId, c.scenarioId, world);
   const rd = (s: string) => redact(s) as string;
-  writeAudit(ctx.db, { actor: chat.agentId ?? "unassigned", action: "gold_case.viewed", target: goldCaseId, payload: { chatId: chat.id, goldCaseId, version: g.live!.version } });
+  writeAudit(ctx.db, { actor: chat.agentId ?? "unassigned", action: "gold_case.viewed", target: goldCaseId, payload: { chatId: chat.id, goldCaseId, version: g.live!.version, ...worldTag(world) } });
   return AssistGoldCase.parse({
     ...reference(g),
     ...lab,

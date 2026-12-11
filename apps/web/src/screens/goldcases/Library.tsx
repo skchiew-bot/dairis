@@ -6,6 +6,7 @@ import type { Can } from "./GoldCases";
 import { Block, SourceChip, StatusPills } from "./parts";
 import { SOURCE_TYPE_OPTIONS, STATUS_OPTIONS, dateLabel } from "./goldView";
 import { useLoad } from "./useLoad";
+import { useGoldWorld } from "./goldWorld";
 
 /** Library: search, three filters and a table. Everything shown is what the API returns. */
 export function Library({ can, refreshKey }: { can: Can; refreshKey: number }) {
@@ -19,6 +20,7 @@ export function Library({ can, refreshKey }: { can: Can; refreshKey: number }) {
   const list = useLoad(() => listGoldCases({ q: debounced, categoryId, sourceType, status }), `${debounced}|${categoryId}|${sourceType}|${status}`, refreshKey);
   const filtered = !!(debounced || categoryId || sourceType || status);
   const items = list.data?.items ?? [];
+  const world = useGoldWorld();
 
   return (
     <>
@@ -84,7 +86,7 @@ export function Library({ can, refreshKey }: { can: Can; refreshKey: number }) {
           </div>
         )}
       </section>
-      {list.data && <span className="caption">{list.data.total} {list.data.total === 1 ? "Gold Case" : "Gold Cases"} · Simulated data only</span>}
+      {list.data && <span className="caption">{list.data.total} {list.data.total === 1 ? "Gold Case" : "Gold Cases"} · {world?.caption ?? "Simulated data only"}</span>}
     </>
   );
 }

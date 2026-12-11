@@ -81,7 +81,7 @@ export function seed(db: BetterSQLite3Database<typeof s>) {
     db.insert(s.customers).values({ id: a.id, nameMasked: a.maskedName, nameFull: a.fullName, nricMasked: a.nricMasked, nricFull: a.nricFull, phoneMasked: a.phoneMasked, phoneFull: a.phoneFull, account: a.accountName, address: a.address ?? null, accountNo: a.accountNo, email: a.email, passportMasked: a.passportMasked ?? null, passportFull: a.passportFull ?? null }).run();
   }
 
-  seedGold(db, sc.gold);
+  seedGold(db, sc.gold, sc.liveGold);
 
   // Historical surveys only. Today's surveys (Nadia sent, Mei Ling and Jason held) are created live when those chats close.
   const customerByTicket = new Map(db.select({ id: s.tickets.id, customerId: s.tickets.customerId }).from(s.tickets).all().map((t) => [t.id, t.customerId]));
@@ -140,8 +140,11 @@ export function seed(db: BetterSQLite3Database<typeof s>) {
 
 type Gold = ReturnType<typeof loadScenarios>["gold"];
 
-/** Earlier resolved tickets, Gold Cases, Playbooks and their audit history (gold-cases.yaml). Statuses follow docs/gold-cases.md section 3. */
-function seedGold(db: BetterSQLite3Database<typeof s>, gold: Gold) {
+/**
+ * Earlier resolved tickets, Gold Cases, Playbooks and their audit history (gold-cases.yaml), then Sutera Pay's Live set (gold-cases-sutera-pay.yaml,
+ * world ewallet). The Live historical cases stay in YAML, so the tickets and customers tables are unchanged. Statuses follow docs/gold-cases.md section 3.
+ */
+function seedGold(db: BetterSQLite3Database<typeof s>, gold: Gold, liveGold?: Pick<Gold, "goldCases" | "playbooks">) {
   for (const t of gold.historicalTickets) db.insert(s.tickets).values({ id: t.id, customerId: t.customerId, status: "resolved", category: t.category, openedAt: t.opened, closedAt: t.closed }).run();
 
   type Header = "pending_review" | "approved" | "returned" | "withdrawn";
@@ -163,58 +166,62 @@ function seedGold(db: BetterSQLite3Database<typeof s>, gold: Gold) {
     if (withdrawal) audit(withdrawal.by, `${prefix}.withdrawn`, id, withdrawal.at, { version: v.version });
   };
 
-  for (const c of gold.goldCases) {
-    const h = headerStatus(c.versions);
-    const first = c.versions[0];
-    db.insert(s.goldCases).values({ id: c.id, sourceType: c.sourceType, sourceRef: c.sourceRef, status: h.status, liveVersion: h.live, createdBy: first.submittedBy, createdAt: first.submittedAt }).run();
-    for (const v of c.versions) {
-      // A withdrawn version keeps the withdrawal (who, when, why) in its decision columns, as a live withdrawal does.
-      const w = v.status === "withdrawn" ? c.withdrawal : undefined;
-      db.insert(s.goldCaseVersions)
-        .values({
-          id: `${c.id}-v${v.version}`,
-          goldCaseId: c.id,
-          version: v.version,
-          status: v.status,
-          content: JSON.stringify({ categoryId: v.categoryId, scenarioId: v.scenarioId, title: v.title, recommendedHandling: v.recommendedHandling, appliesWhen: v.appliesWhen, exampleContent: v.exampleContent, exampleFileName: v.exampleFileName, highlights: v.highlights, reviewerNotes: v.reviewerNotes, teamScope: v.teamScope }),
-          highlightedTurns: "[]",
-          evidence: JSON.stringify({ qaScore: null, maxScore: null, reviewerNotes: null }),
-          submittedBy: v.submittedBy,
-          submittedAt: v.submittedAt,
-          assignedReviewer: v.assignedReviewer,
-          decidedBy: w?.by ?? v.decidedBy,
-          decidedAt: w?.at ?? v.decidedAt,
-          decisionNote: w?.reason ?? v.decisionNote,
-        })
-        .run();
-      history("gold_case", c.id, v, w);
+  const items = (set: Pick<Gold, "goldCases" | "playbooks">, world: "telco" | "ewallet") => {
+    for (const c of set.goldCases) {
+      const h = headerStatus(c.versions);
+      const first = c.versions[0];
+      db.insert(s.goldCases).values({ id: c.id, sourceType: c.sourceType, sourceRef: c.sourceRef, status: h.status, liveVersion: h.live, createdBy: first.submittedBy, createdAt: first.submittedAt, world }).run();
+      for (const v of c.versions) {
+        // A withdrawn version keeps the withdrawal (who, when, why) in its decision columns, as a live withdrawal does.
+        const w = v.status === "withdrawn" ? c.withdrawal : undefined;
+        db.insert(s.goldCaseVersions)
+          .values({
+            id: `${c.id}-v${v.version}`,
+            goldCaseId: c.id,
+            version: v.version,
+            status: v.status,
+            content: JSON.stringify({ categoryId: v.categoryId, scenarioId: v.scenarioId, title: v.title, recommendedHandling: v.recommendedHandling, appliesWhen: v.appliesWhen, exampleContent: v.exampleContent, exampleFileName: v.exampleFileName, highlights: v.highlights, reviewerNotes: v.reviewerNotes, teamScope: v.teamScope }),
+            highlightedTurns: "[]",
+            evidence: JSON.stringify({ qaScore: null, maxScore: null, reviewerNotes: null }),
+            submittedBy: v.submittedBy,
+            submittedAt: v.submittedAt,
+            assignedReviewer: v.assignedReviewer,
+            decidedBy: w?.by ?? v.decidedBy,
+            decidedAt: w?.at ?? v.decidedAt,
+            decisionNote: w?.reason ?? v.decisionNote,
+          })
+          .run();
+        history("gold_case", c.id, v, w);
+      }
     }
-  }
 
-  for (const p of gold.playbooks) {
-    const h = headerStatus(p.versions);
-    const first = p.versions[0];
-    db.insert(s.playbooks).values({ id: p.id, status: h.status, liveVersion: h.live, createdBy: first.submittedBy, createdAt: first.submittedAt }).run();
-    for (const v of p.versions) {
-      db.insert(s.playbookVersions)
-        .values({
-          id: `${p.id}-v${v.version}`,
-          playbookId: p.id,
-          version: v.version,
-          status: v.status,
-          content: JSON.stringify({ categoryId: v.categoryId, scenarioId: v.scenarioId, title: v.title, goldCaseIds: v.goldCaseIds, appliesWhen: v.appliesWhen, verify: v.verify, steps: v.steps, escalateWhen: v.escalateWhen, closeWhen: v.closeWhen, notice: v.notice, teamScope: v.teamScope }),
-          resolvedDifferences: JSON.stringify(v.resolvedDifferences),
-          submittedBy: v.submittedBy,
-          submittedAt: v.submittedAt,
-          assignedReviewer: v.assignedReviewer,
-          decidedBy: v.decidedBy,
-          decidedAt: v.decidedAt,
-          decisionNote: v.decisionNote,
-        })
-        .run();
-      history("playbook", p.id, v);
+    for (const p of set.playbooks) {
+      const h = headerStatus(p.versions);
+      const first = p.versions[0];
+      db.insert(s.playbooks).values({ id: p.id, status: h.status, liveVersion: h.live, createdBy: first.submittedBy, createdAt: first.submittedAt, world }).run();
+      for (const v of p.versions) {
+        db.insert(s.playbookVersions)
+          .values({
+            id: `${p.id}-v${v.version}`,
+            playbookId: p.id,
+            version: v.version,
+            status: v.status,
+            content: JSON.stringify({ categoryId: v.categoryId, scenarioId: v.scenarioId, title: v.title, goldCaseIds: v.goldCaseIds, appliesWhen: v.appliesWhen, verify: v.verify, steps: v.steps, escalateWhen: v.escalateWhen, closeWhen: v.closeWhen, notice: v.notice, teamScope: v.teamScope }),
+            resolvedDifferences: JSON.stringify(v.resolvedDifferences),
+            submittedBy: v.submittedBy,
+            submittedAt: v.submittedAt,
+            assignedReviewer: v.assignedReviewer,
+            decidedBy: v.decidedBy,
+            decidedAt: v.decidedAt,
+            decisionNote: v.decisionNote,
+          })
+          .run();
+        history("playbook", p.id, v);
+      }
     }
-  }
+  };
+  items(gold, "telco");
+  if (liveGold) items(liveGold, "ewallet");
 }
 
 type WaCost = ReturnType<typeof loadScenarios>["waCost"];

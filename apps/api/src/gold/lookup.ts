@@ -1,3 +1,4 @@
+import type { World } from "@dairis/contracts";
 import type { AppContext } from "../context.js";
 import { header, liveOf, shownOf, versionsOf, type Header, type Ver } from "./store.js";
 
@@ -9,8 +10,9 @@ export interface GoldInfo {
   live: Ver | undefined;
 }
 
-export function goldInfo(ctx: AppContext, id: string): GoldInfo | undefined {
-  const h = header(ctx, "gold_case", id);
+/** A Gold Case of this world, or undefined (unknown, or of the other world). */
+export function goldInfo(ctx: AppContext, id: string, world: World): GoldInfo | undefined {
+  const h = header(ctx, "gold_case", id, world);
   if (!h) return undefined;
   const versions = versionsOf(ctx, "gold_case", id);
   return { header: h, versions, shown: shownOf(h, versions), live: liveOf(h, versions) };

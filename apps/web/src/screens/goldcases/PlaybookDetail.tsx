@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PolicyCaption } from "./goldWorld";
 import type { PlaybookDetail, PlaybookSignal, PlaybookVersionView } from "@dairis/contracts";
 import { decidePlaybook, flagPlaybookStp, getPlaybook, withdrawPlaybook } from "../../api/client";
 import { Link } from "../../router";
@@ -90,6 +91,7 @@ export function PlaybookDetailPage({ id, can, assignedToMe, refreshKey, onChange
         <Link to="/gold-cases/playbooks">Back to Playbooks</Link>
       </div>
       <span className="caption">{p.categoryLabel} › {p.scenarioLabel} · Submitted by {p.submittedBy}{p.approvedBy ? ` · Approved by ${p.approvedBy}` : ""}{p.lastApprovedAt ? ` · Last approved ${dateLabel(p.lastApprovedAt)}` : ""}</span>
+      <PolicyCaption />
       {p.suspended && <Notice tone="alert"><strong>Suspended.</strong> {p.suspendedReason ?? "A linked Gold Case is no longer approved."} Agents do not see this playbook until a revision is approved.</Notice>}
       <Notice tone="info">{FIXED.playbook}</Notice>
       {flash && <div role="status" className="gc-notice gc-notice-ok">{flash}</div>}
