@@ -1987,3 +1987,17 @@ export type AuditTrailRow = z.infer<typeof AuditTrailRow>;
 /** GET /v1/chats/{id}/audit: newest first, at most 60 rows. Reading it writes no audit row. */
 export const ChatAuditTrail = z.object({ chatId: z.string(), rows: z.array(AuditTrailRow).max(60) });
 export type ChatAuditTrail = z.infer<typeof ChatAuditTrail>;
+
+// ---------- Live customer history ----------
+
+/**
+ * Audit payload of `live.history_created` (docs/live-ewallet.md, Customer History): the earlier contacts and DEMO- tickets written to the local
+ * database when a Live customer arrives. Ids and counts only, no customer text. `tickets` maps each YAML ticket id to the id this customer got.
+ */
+export const LiveHistoryCreated = z.object({
+  customerId: z.string(),
+  persona: z.string(),
+  contacts: z.number().int().min(0),
+  tickets: z.array(z.object({ yamlId: z.string(), ticketId: z.string(), status: z.enum(["open", "resolved", "disputed"]) })),
+});
+export type LiveHistoryCreated = z.infer<typeof LiveHistoryCreated>;

@@ -164,9 +164,11 @@ export class Engine {
       this.ctx.ai.run("case_check", input, CaseCheckOut, meta),
       this.ctx.ai.run("emotion", input, EmotionOut, meta),
     ]);
-    patchState(this.ctx.db, chatId, { handover: handover.output, caseCheck: caseCheck.output });
+    // Live: the Case Check is always the persona's own (with the customer's history ticket ids), the one the journey card and Open Case use.
+    const checked = sc.world === "ewallet" ? await caseCheckOf(this.ctx, chat) : caseCheck.output;
+    patchState(this.ctx.db, chatId, { handover: handover.output, caseCheck: checked });
     this.ctx.db.update(schema.chats).set({ emotion: emo.output.emotion, section: sc.world === "ewallet" ? "active" : "pulse" }).where(eq(schema.chats.id, chatId)).run();
-    const { action, linkedTicket, reasons, confidence } = caseCheck.output;
+    const { action, linkedTicket, reasons, confidence } = checked;
     this.ctx.bus.publish({ type: "airis.updated", chatId, emotion: emo.output.emotion, caseCheck: { action, ...(linkedTicket ? { linkedTicket } : {}), reasons, confidence } });
     this.audit(AIRIS, "airis.step_run", chatId, { step: 0, trigger: "chat_assigned", agentId: chat.agentId });
     // A queued chat already holds the customer's first message: step 0 is complete, so Pulse Check can go out.

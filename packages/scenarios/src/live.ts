@@ -11,6 +11,44 @@ import type { ChatScenario } from "./index.js";
 const EMOTIONS = ["Angry", "Frustrated", "Disappointed", "Concerned", "Neutral", "Reassured", "Satisfied", "Pleased", "Happy"] as const;
 export const PERSONA_TYPES = ["abusive", "inquiry", "waiver"] as const;
 
+/**
+ * Customer history (docs/live-ewallet.md, Customer History): the earlier contacts and DEMO- tickets a Live customer of this persona already has.
+ * Fictional. Times are relative (how long before the customer arrives). Ticket ids sit in the Live history range DEMO-9xxxxx, which no other
+ * ticket uses; when a second customer of the same persona arrives, the API gives that customer the next free id in the range.
+ */
+export const LIVE_HISTORY_TICKET = /^DEMO-9\d{5}$/;
+/** How long before the customer arrives: minutes, hours or days, such as "10m", "6h" or "122d". */
+export const Ago = z.string().regex(/^\d+(\.\d+)?[mhd]$/, 'use minutes, hours or days, such as "10m", "6h" or "122d"');
+const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
+export const agoMs = (ago: string): number => Number(ago.slice(0, -1)) * UNIT_MS[ago.slice(-1) as keyof typeof UNIT_MS];
+export const LiveHistoryTicket = z.object({
+  id: z.string().regex(LIVE_HISTORY_TICKET),
+  status: z.enum(["open", "resolved", "disputed"]),
+  category: z.string().min(1),
+  /** How the Agent Brief lists an open ticket. */
+  title: z.string().min(1),
+  opened: Ago,
+  /** Required for a resolved or disputed ticket, absent for an open one. */
+  closed: Ago.optional(),
+});
+export const LiveHistoryContact = z.object({
+  ago: Ago,
+  channel: z.string().min(1),
+  summary: z.string().min(1),
+  /** The id of one of this persona's history tickets. */
+  ticket: z.string().optional(),
+});
+export const LiveHistory = z.object({
+  /** The Customer Journey headline. */
+  headline: z.string().min(1),
+  contacts: z.array(LiveHistoryContact).min(1),
+  tickets: z.array(LiveHistoryTicket).default([]),
+});
+export type LiveHistory = z.infer<typeof LiveHistory>;
+
+/** The case action a Case Check verdict names: the same rule the API reads ("Reopened Case" is reopen, "Follow-Up" is follow_up, anything else new). */
+export const caseActionOfVerdict = (verdict: string): "new" | "reopen" | "follow_up" => (/reopen/i.test(verdict) ? "reopen" : /follow/i.test(verdict) ? "follow_up" : "new");
+
 export const LivePersona = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
@@ -31,6 +69,8 @@ export const LivePersona = z.object({
   mockLines: z.array(z.string().min(1)).min(6),
   /** The customer's answer to the Caira survey on the Mock provider, and the fallback when the model cannot answer: score 1 to 5 and the words after it. */
   surveyReply: z.object({ score: z.number().int().min(1).max(5), text: z.string().min(10) }),
+  /** Earlier contacts and tickets, created in the local database when a customer of this persona arrives. Absent: no earlier contact (New Case). */
+  history: LiveHistory.optional(),
 });
 export type LivePersona = z.infer<typeof LivePersona>;
 
@@ -81,10 +121,40 @@ export function liveIssues(live: LiveFile, kb: KbFile): string[] {
   }
   if (!/^Subject:.*\{case\}/m.test(live.brand.survey.ask)) issues.push("live-ewallet.yaml: brand.survey.ask must start with a Subject line that holds {case}");
   for (const p of live.personas) if (/^\s*\d/.test(p.surveyReply.text)) issues.push(`live-ewallet.yaml: persona ${p.id} surveyReply.text must not start with the score (it is added)`);
+  issues.push(...historyIssues(live));
   const total = live.personas.reduce((a, p) => a + p.weight, 0);
   for (const [type, want] of [["abusive", 25], ["inquiry", 40], ["waiver", 35]] as const) {
     const share = (live.personas.filter((p) => p.type === type).reduce((a, p) => a + p.weight, 0) / total) * 100;
     if (Math.abs(share - want) > 5) issues.push(`live-ewallet.yaml: ${type} personas are ${share.toFixed(0)} percent of the weight, expected about ${want}`);
+  }
+  return issues;
+}
+
+/**
+ * Customer history checks: ticket ids unique across every persona, contacts cite this persona's own tickets, every ticket comes from a contact,
+ * closed dates fit the status, and the verdict matches the history: a reopen names a closed (resolved or disputed) ticket, a follow-up an open one,
+ * and a persona without history can only be a New Case. Any ticket id the explanation names must be one of the persona's own.
+ */
+function historyIssues(live: LiveFile): string[] {
+  const issues: string[] = [];
+  const all = live.personas.flatMap((p) => p.history?.tickets.map((t) => t.id) ?? []);
+  for (const id of new Set(all)) if (all.filter((x) => x === id).length > 1) issues.push(`live-ewallet.yaml: history ticket ${id} is used more than once`);
+  for (const p of live.personas) {
+    const at = `live-ewallet.yaml: persona ${p.id}`;
+    const tickets = new Map((p.history?.tickets ?? []).map((t) => [t.id, t]));
+    for (const c of p.history?.contacts ?? []) if (c.ticket && !tickets.has(c.ticket)) issues.push(`${at} history contact cites unknown ticket ${c.ticket}`);
+    for (const t of tickets.values()) {
+      if (!p.history!.contacts.some((c) => c.ticket === t.id)) issues.push(`${at} history ticket ${t.id} is not cited by any contact`);
+      if (t.status === "open" && t.closed !== undefined) issues.push(`${at} history ticket ${t.id} is open, so it has no closed time`);
+      if (t.status !== "open" && (t.closed === undefined || agoMs(t.closed) > agoMs(t.opened))) issues.push(`${at} history ticket ${t.id} is ${t.status}, so it needs a closed time no earlier than its opened time`);
+    }
+    const action = caseActionOfVerdict(p.caseCheck.verdict);
+    const named = p.caseCheck.explanation.match(/DEMO-\d+/g) ?? [];
+    for (const id of named) if (!tickets.has(id)) issues.push(`${at} caseCheck names ${id}, which is not one of its history tickets`);
+    const verdictLine = p.caseCheck.explanation.split("\n").map((l) => l.trim()).find((l) => /^Verdict:/i.test(l)) ?? "";
+    const linked = tickets.get(verdictLine.match(/DEMO-\d{6}/)?.[0] ?? "");
+    if (action === "reopen" && (!linked || linked.status === "open")) issues.push(`${at} caseCheck is a reopen, so its Verdict line must name a closed (resolved or disputed) history ticket`);
+    if (action === "follow_up" && (!linked || linked.status !== "open")) issues.push(`${at} caseCheck is a follow-up, so its Verdict line must name an open history ticket`);
   }
   return issues;
 }
@@ -196,7 +266,10 @@ const TOKENS = ["[Answer: date of birth]", "[Answer: NRIC last 4]", "[Answer: ph
  * Verify Identity, and the second posts the brand's verifyQuestion from live-ewallet.yaml. Both carry `sug` so the Suggested Reply
  * (the top article's answer) keeps coming after verification. No script reads it for any other chat text.
  */
-export function liveScenario(live: Pick<LiveFile, "brand">, p: LivePersona, i: LiveIdentity): ChatScenario {
+export function liveScenario(live: Pick<LiveFile, "brand">, p: LivePersona, i: LiveIdentity, ticketIds: Record<string, string> = {}): ChatScenario {
+  // A customer's history tickets can carry other ids than the YAML (the next free one, for a second customer of the same persona).
+  const real = (text: string) => text.replace(/DEMO-\d+/g, (id) => ticketIds[id] ?? id);
+  const openTickets = (p.history?.tickets ?? []).filter((t) => t.status === "open").map((t) => ({ id: real(t.id), title: t.title }));
   return {
     id: p.id,
     world: "ewallet",
@@ -219,10 +292,10 @@ export function liveScenario(live: Pick<LiveFile, "brand">, p: LivePersona, i: L
     arrivesAt: "",
     closeLabel: live.brand.closeLabels.resolved,
     handoverSummary: p.handoverSummary,
-    handoverContext: { openTickets: [], lastConversation: p.lastConversation },
+    handoverContext: { openTickets, lastConversation: real(p.lastConversation) },
     queue: live.brand.team,
-    journey: { headline: "No earlier contacts", contacts: [{ date: "Today", channel: "WhatsApp", summary: p.label }] },
-    caseCheck: p.caseCheck,
+    journey: { headline: p.history?.headline ?? "No earlier contacts", contacts: [{ date: "Today", channel: "WhatsApp", summary: p.label }] },
+    caseCheck: { ...p.caseCheck, explanation: real(p.caseCheck.explanation) },
     surveyOnClose: { status: "Sent by Email", tone: "ok", explanation: live.brand.survey.sent },
     steps: [
       { step: 0, trigger: "chat_assigned", nextAgentAction: "Verify Identity", customerReplies: [{ from: "customer", text: p.openers[0] }], airis: { emotion: p.emotion, sug: "" }, api: "", nextStep: p.nextStep },

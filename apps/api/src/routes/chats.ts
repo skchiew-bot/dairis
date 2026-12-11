@@ -222,7 +222,8 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
     const chats = ctx.db.select().from(schema.chats).where(eq(schema.chats.customerId, customer.id)).all().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const chat = chats.find((c) => c.section !== "ended") ?? chats[0];
     // A Simulator customer's scenario is found by id; a Live customer's is the persona scenario of their chat (the same on every step).
-    const sc = worldOfCustomerId(customer.id) === "ewallet" ? (chat ? findScenario(ctx, chat) : undefined) : scenarioForCustomer(ctx, customer.id);
+    const ewallet = worldOfCustomerId(customer.id) === "ewallet";
+    const sc = ewallet ? (chat ? findScenario(ctx, chat) : undefined) : scenarioForCustomer(ctx, customer.id);
     const cc = sc ? caseCheckFromScenario(sc) : null;
     const todaySummary = sc?.journey.contacts.find((c) => c.date === "Today")?.summary ?? null;
     return Journey.parse({
@@ -236,7 +237,8 @@ export async function chatRoutes(app: FastifyInstance, ctx: AppContext) {
         contacts: contacts.length + (chat ? 1 : 0),
         channels: new Set([...contacts.map((c) => channelFamily(c.channel)), ...(chat ? ["whatsapp"] : [])]).size,
         // Whole days from the first prior contact to the demo's "today" (the date the seed gives to "Today"), so the number does not drift with the real clock.
-        days: contacts.length ? Math.max(0, Math.round((Date.parse(`${DEMO_TODAY}T00:00:00Z`) - Date.parse(`${contacts[0].startedAt.slice(0, 10)}T00:00:00Z`)) / 86_400_000)) : 0,
+        // A Live customer's history is dated from the real clock when they arrive (docs/live-ewallet.md, Customer History), so it counts to now.
+        days: contacts.length ? Math.max(0, Math.round((Date.parse(`${ewallet ? new Date().toISOString().slice(0, 10) : DEMO_TODAY}T00:00:00Z`) - Date.parse(`${contacts[0].startedAt.slice(0, 10)}T00:00:00Z`)) / 86_400_000)) : 0,
       },
     });
   });

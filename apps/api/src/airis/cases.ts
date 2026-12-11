@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { eq, notInArray, sql } from "drizzle-orm";
+import { and, eq, notInArray, notLike, sql } from "drizzle-orm";
 import { schema } from "@dairis/db";
 import { CaseCheckOut } from "../ai/types.js";
 import { HttpError, type AppContext } from "../context.js";
@@ -38,8 +38,8 @@ export function applyCaseAction(ctx: AppContext, chat: { customerId: string; age
   const db = ctx.db;
   const exists = (id: string) => !!db.select().from(schema.tickets).where(eq(schema.tickets.id, id)).get();
   if (check.action === "new") {
-    // The seeded earlier resolved tickets (Gold Cases) are not counted, so generated ids do not depend on them.
-    const count = db.select({ n: sql<number>`count(*)` }).from(schema.tickets).where(notInArray(schema.tickets.id, ctx.scenarios.gold.historicalTickets.map((t) => t.id))).get()!.n;
+    // The seeded earlier resolved tickets (Gold Cases) and the Live customer history tickets (DEMO-9xxxxx) are not counted, so generated ids do not depend on them.
+    const count = db.select({ n: sql<number>`count(*)` }).from(schema.tickets).where(and(notInArray(schema.tickets.id, ctx.scenarios.gold.historicalTickets.map((t) => t.id)), notLike(schema.tickets.id, "DEMO-9_____"))).get()!.n;
     let next = 104300 + count;
     // A Live case has no scripted id: skip any id a ticket already holds, so a Live case never overwrites another one.
     while (!draft?.ticketId && worldOfCustomerId(chat.customerId) === "ewallet" && exists(`DEMO-${next}`)) next++;
