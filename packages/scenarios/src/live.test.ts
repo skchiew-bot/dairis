@@ -15,6 +15,15 @@ describe("Live mode data (Sutera Pay, fictional)", () => {
     expect(JSON.stringify([s.live, s.kb])).not.toMatch(/kirana/i);
   });
 
+  it("gives Live its own fictional WhatsApp business number (000 block) and sentence-case notes for its measured figures", () => {
+    const w = s.live.brand.whatsapp;
+    expect(w.number).toMatch(/^\+60 3-0000 \d{4}$/);
+    expect(s.waCost.businessNumbers.map((n) => n.id)).not.toContain(w.id);
+    expect(s.waCost.businessNumbers.map((n) => n.number)).not.toContain(w.number);
+    for (const t of [w.source, w.noBaseline, w.empty, w.noInvoice]) expect(t).toMatch(/^[A-Z][^]*\.$/);
+    expect(w.noBaseline).toMatch(/no baseline for Live/);
+  });
+
   it("has the nine personas, each with 3 openers and 6 or more mock lines", () => {
     expect(s.live.personas.map((p) => p.id)).toEqual(["abusive_unauthorised", "abusive_reload", "inquiry_limit", "inquiry_duitnow", "inquiry_device", "waiver_paylater", "waiver_reload_fee", "waiver_repeat", "scam_victim"]);
     for (const p of s.live.personas) {

@@ -78,6 +78,8 @@ export const LiveFile = z.object({
   brand: z.object({ name: z.string(), team: z.string(), agentSignature: z.string(), wallet: z.string(), verifyQuestion: z.string().min(10), closeLabels: z.object({ resolved: z.string().min(1), notResolved: z.string().min(1), abusePolicy: z.string().min(1) }),
     /** Caira's survey in Live: its own sender address (so each world's mailbox only holds its own replies), the email (Subject line, blank line, body; {first} and {case} are filled in) and the held reason. */
     survey: z.object({ from: z.string().email(), ask: z.string().min(20), heldReason: z.string().min(10), sent: z.string().min(10) }),
+    /** WhatsApp Cost in Live: the fictional business number (000 block) and the copy shown with the measured figures. */
+    whatsapp: z.object({ id: z.string().min(1), name: z.string().min(1), number: z.string().regex(/-000\d? \d{4}$/, "simulated business numbers use the 000 block"), source: z.string().min(10), noBaseline: z.string().min(10), empty: z.string().min(10), noInvoice: z.string().min(10), noInvoiceLabel: z.string().min(3) }),
   }),
   names: z.array(z.object({ group: z.string(), given: z.array(z.string().min(1)).min(1), family: z.array(z.string().length(1)).min(1) })).min(1),
   personas: z.array(LivePersona).min(1),

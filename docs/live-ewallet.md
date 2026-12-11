@@ -260,3 +260,33 @@ The Quality and ROI screen serves the session's world, like every other route. A
 - **Worlds:** `GET /v1/reviews` lists the session's own queue; `POST /v1/reviews/{id}` for an evaluation of the other world is 404. `review.completed` events reach the evaluation's world only. Articulator AI counts are counted from the world's own chats.
 - **Not here:** the WhatsApp Cost tab and Gold Cases have their own owners and are unchanged by this.
 - Tests: `apps/api/src/liveQuality.test.ts` (measured empty state with no simulated figure, a Live human-review evaluation in the Live queue only, override and uphold changing the Live counts with audit rows, 404 both ways, Simulator figures unchanged, spend totals equal to the Live `ai_usage` rows on a metered fake provider); copy and the measured marker in `apps/web/src/screens/quality/copy.test.ts`.
+## WhatsApp Cost
+
+The WhatsApp Cost tab of Quality and ROI serves the session's world only, as every other route does. The Simulator keeps the Kirana figures exactly as they were: the simulated September to December history, the locked baseline, the simulated invoices and this run's Kirana chats. Live shows only what Live chats have measured. Nothing simulated and nothing from the telco world is ever shown in Live, and the other way round.
+
+1. **What is metered.**
+   - Each reply delivered to a Live customer (by the agent or by Airis) is one service message. `postMessage` writes it to `ewallet_wa_service_messages`, the same way a Kirana reply goes to `wa_service_messages`.
+   - It goes on the fictional Sutera Pay business number (`brand.whatsapp` in `live-ewallet.yaml`: `SP-CARE`, `+60 3-0000 3000`, a 000-block number) and the `Sutera Pay Care` queue.
+   - It counts in the month it was really sent, in Malaysia time. Kirana's demo sends count in the December of the history instead.
+   - It gets the same avoidable rule as a Kirana reply (greeting only, a waiting note, or within 10 s of the previous reply, unless an exception applies). It uses the same rate and the same 1,000 free messages per number per month from `whatsapp-cost.yaml`.
+   - Held and consolidated sends of a Live chat go to `ewallet_reply_interventions`. Reply consolidation is off for Live chats today, so this log stays empty until it is turned on for them.
+   - Both tables are append-only, with the same triggers as the telco tables (`packages/db/src/ddl.ts`).
+2. **LLM calls.** These are the `ai_usage` rows of Live chats. The calls that play the customer (`play_customer`, `survey_reply`) are left out, because those calls would not exist with real customers. The Kirana figures now leave out every Live chat's `ai_usage` row as well.
+3. **Routes.** The routes are the same as in the Simulator (`/v1/whatsapp-cost/...`). In a Live session:
+   - `overview` returns `WaLiveOverview`: measured months only, with no months at all until a Live reply has been sent. The copy says the figures are measured from Live chats.
+   - `roi` returns `WaLiveRoi`: measured spend only (service messages, messages avoided, Meta cost and LLM spend), each linked to its log rows. There is no saving, payback or break-even.
+   - `baseline` returns `WaLiveBaseline`: "There is no baseline for Live yet…". `PUT` returns 409 "There is no baseline for Live" and audits `whatsapp_cost.baseline_change_refused` `{ world: "ewallet" }`.
+   - `reconciliation` returns `WaLiveReconciliation`: our counted charges per month, with the status **No Invoice · Live**. Live is a simulation, so there is no provider invoice to reconcile against.
+   - `interventions`, `llm-calls` and `service-messages` keep their telco shapes, with Live rows only.
+   - The CSV exports hold Live rows only and download as `whatsapp-cost-live-<kind>.csv`. The ROI file holds the measured spend per month. Each export audits `whatsapp_cost.exported` with `world: "ewallet"`.
+4. **Screen.**
+   - In a Live session `WhatsAppCost` renders `WhatsAppCostLive`. Its sections are Overview by Month, Measured Spend, Baseline (with the pill "No Baseline for Live"), Reconciliation, the logs and the exports. Each figure section carries the pill **Measured From Live Chats**.
+   - The words come from `waLiveCopy.ts` and the notes come from the API (`brand.whatsapp` in the YAML).
+   - The Simulator view is unchanged.
+5. **Tests.**
+   - `apps/api/src/live-whatsapp-cost.test.ts` checks four things:
+     - the empty state;
+     - that Live replies are metered (number, month, avoidable rules and LLM calls);
+     - that Live interventions stay in the Live log;
+     - world isolation both ways, including every Simulator figure staying unchanged after Live traffic and the Live exports with their audit rows.
+   - `packages/scenarios/src/live.test.ts` checks the business number and the copy, and `apps/web/src/screens/quality/waLiveCopy.test.ts` checks the case of the screen words.

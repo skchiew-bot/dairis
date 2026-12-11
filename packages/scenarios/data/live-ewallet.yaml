@@ -23,6 +23,17 @@ brand:
       Hello, thank you for contacting Sutera Pay Care. Your case is now closed. Reply to this email with a score from 1 (poor) to 5 (excellent) and tell us why in your own words.
     heldReason: Held. The case is still open, so Caira sends no survey yet. The survey goes out when the case is resolved.
     sent: Case resolved, so Caira emailed the Sutera Pay survey to the customer. Caira reads the reply from the Live survey mailbox and links the score and comments to this case.
+  # WhatsApp Cost in Live (docs/live-ewallet.md "WhatsApp Cost"): the fictional Sutera Pay business number (000 block) and the copy for its figures.
+  # Rate and free allowance are the Meta ones in whatsapp-cost.yaml. Every figure is measured from Live chats; nothing here is a figure.
+  whatsapp:
+    id: SP-CARE
+    name: Sutera Pay Care
+    number: "+60 3-0000 3000"
+    source: Measured from Live chats in this demo. Each agent or Airis reply sent to a Live customer is one service message.
+    noBaseline: There is no baseline for Live yet, so there is no saving, payback or break-even to show. The figures below are measured spend only.
+    empty: No Live replies have been sent yet. Figures appear here once an agent replies to a Live customer.
+    noInvoice: Live is a simulation, so no provider invoice exists to reconcile against. The counts are what Meta would charge at its rate.
+    noInvoiceLabel: No Invoice · Live
 
 # Given names and family initials only; no public figures. 48 given names x 8 initials each gives 384 unique customers, well over the 40 needed.
 names:

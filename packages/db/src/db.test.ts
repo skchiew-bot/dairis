@@ -149,8 +149,11 @@ describe("WhatsApp reply consolidation history", () => {
     expect(rows.every((r) => String(r.at) >= "2026-11" && String(r.at) < "2026-12-07")).toBe(true);
   });
 
-  it("refuses UPDATE on the four append-only tables and an early DELETE", () => {
-    for (const t of ["reply_interventions", "wa_service_messages", "ai_usage", "audit_events"]) {
+  it("refuses UPDATE on the append-only tables and an early DELETE", () => {
+    // The two ewallet_ tables are empty after the seed, so give each a row to refuse.
+    sqlite.prepare("INSERT INTO ewallet_wa_service_messages (id, at, month, number_id, queue, conversation_id, sender, text, avoidable_rule, charged) VALUES ('t', ?, '2026-12', 'SP-CARE', 'Sutera Pay Care', 'chat-x', 'agent', 'Hello', NULL, 0)").run(new Date().toISOString());
+    sqlite.prepare("INSERT INTO ewallet_reply_interventions (id, at, chat_id, queue, number_id, actor_type, actor_id, kind) VALUES ('t', ?, 'chat-x', 'Sutera Pay Care', 'SP-CARE', 'agent', 'chiew', 'held')").run(new Date().toISOString());
+    for (const t of ["reply_interventions", "wa_service_messages", "ai_usage", "audit_events", "ewallet_wa_service_messages", "ewallet_reply_interventions"]) {
       expect(() => sqlite.prepare(`UPDATE ${t} SET at = at`).run(), t).toThrow(/append-only/);
       expect(() => sqlite.prepare(`DELETE FROM ${t}`).run(), t).toThrow(/retention/);
     }

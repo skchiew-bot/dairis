@@ -10,7 +10,7 @@ import {
   DemoUsers, GoldTaxonomy, GoldSourceList, GoldPrefill, GoldCaseList, GoldCaseDetail, GoldWriteResponse, GoldQueue, PlaybookList, PlaybookDetail, PlaybookDraftResponse,
   type GoldCaseSubmission, type ReviewDecision, type PlaybookContent, 
   QualityRouting, SendSurveyResponse, QualitySpend, StartEvaluationResponse, SurveyDetailResponse, SurveyInsightsView,
-  HoldSendResponse, HoldCancelResponse, AdviseDraftResponse, ReplyConsolidationSettings, WaOverview, WaRoi, WaBaseline, WaReconciliation, WaInterventionList, WaLlmCallList, WaServiceMessageList,
+  HoldSendResponse, HoldCancelResponse, AdviseDraftResponse, ReplyConsolidationSettings, WaOverview, WaRoi, WaBaseline, WaReconciliation, WaLiveOverview, WaLiveRoi, WaLiveBaseline, WaLiveReconciliation, WaInterventionList, WaLlmCallList, WaServiceMessageList,
   type EvaluationListQuery, type ReviewSubmission, type SendSurvey, type StartEvaluation,
   type ArticulateRequest, type AccountSearch, type AddInquiry, type ChatAction, type CloseChat,  type RevealField, type SendMessage, type SetAgentStatus, type DemoSignIn, type LiveSignIn, type Intervention, type WhatsAppWebhook,
 } from "@dairis/contracts";
@@ -162,12 +162,17 @@ export const getWaOverview = (queue?: string) => call(`/v1/whatsapp-cost/overvie
 export const getWaRoi = () => call("/v1/whatsapp-cost/roi", { schema: WaRoi });
 export const getWaBaseline = () => call("/v1/whatsapp-cost/baseline", { schema: WaBaseline });
 export const getWaReconciliation = () => call("/v1/whatsapp-cost/reconciliation", { schema: WaReconciliation });
+/** The same routes in a Live session: the API answers with measured Live figures only (docs/live-ewallet.md "WhatsApp Cost"). */
+export const getWaLiveOverview = () => call("/v1/whatsapp-cost/overview", { schema: WaLiveOverview });
+export const getWaLiveRoi = () => call("/v1/whatsapp-cost/roi", { schema: WaLiveRoi });
+export const getWaLiveBaseline = () => call("/v1/whatsapp-cost/baseline", { schema: WaLiveBaseline });
+export const getWaLiveReconciliation = () => call("/v1/whatsapp-cost/reconciliation", { schema: WaLiveReconciliation });
 export const listWaInterventions = (q: Record<string, string | number | undefined>) => call(`/v1/whatsapp-cost/interventions${query(q)}`, { schema: WaInterventionList });
 export const listWaLlmCalls = (q: Record<string, string | number | undefined>) => call(`/v1/whatsapp-cost/llm-calls${query(q)}`, { schema: WaLlmCallList });
 export const listWaServiceMessages = (q: Record<string, string | number | undefined>) => call(`/v1/whatsapp-cost/service-messages${query(q)}`, { schema: WaServiceMessageList });
 
 /** Downloads an export CSV with the session token. The file is whatever the API sends; nothing is built here. */
-export async function downloadWaCsv(kind: "interventions" | "llm-calls" | "service-messages" | "roi", q: Record<string, string | number | undefined> = {}): Promise<{ ok: boolean; error?: string }> {
+export async function downloadWaCsv(kind: "interventions" | "llm-calls" | "service-messages" | "roi", q: Record<string, string | number | undefined> = {}, prefix = "whatsapp-cost"): Promise<{ ok: boolean; error?: string }> {
   const token = getSession()?.token;
   const path = `/v1/whatsapp-cost/export/${kind}.csv${query(q)}`;
   try {
@@ -176,7 +181,7 @@ export async function downloadWaCsv(kind: "interventions" | "llm-calls" | "servi
     if (!res.ok) return { ok: false, error: `Export failed (${res.status}).` };
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement("a");
-    a.href = url; a.download = `whatsapp-cost-${kind}.csv`;
+    a.href = url; a.download = `${prefix}-${kind}.csv`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     return { ok: true };

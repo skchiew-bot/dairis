@@ -11,8 +11,8 @@ import { readReplySettings } from "./settings.js";
 export const PAGE_SIZE = 50;
 const ROI_TASKS = ["context_analysis", "suggest_reply"];
 
-const round = (n: number, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
-const rm = (n: number) => `${n < 0 ? "-" : ""}RM ${Math.abs(n).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const round = (n: number, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
+export const rm = (n: number) => `${n < 0 ? "-" : ""}RM ${Math.abs(n).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const all = <T>(ctx: AppContext, q: ReturnType<typeof sql>) => ctx.db.all(q) as T[];
 
 // Seeded history never changes (the tables are append-only and the seed runs once), so its totals are worked out once per database.
@@ -22,6 +22,8 @@ const LIVE_INTERVENTION_ROW = sql`(id >= 'wai-live-' AND id < 'wai-live.')`;
 const SEEDED_USAGE = sql`(id >= 'use-wa-' AND id < 'use-wa.')`;
 /** Same expressions as the page indexes in packages/db/src/ddl.ts, so the lists read in index order. */
 const LIVE_USAGE = sql`(NOT (id >= 'use-wa-' AND id < 'use-wa.'))`;
+/** Calls on Live (ewallet) chats belong to the Live view (./liveCost.ts), never to these figures. */
+const NOT_EWALLET = sql`chat_id NOT IN (SELECT id FROM chats WHERE world = 'ewallet')`;
 const seededStore = new WeakMap<object, Map<string, unknown>>();
 function seededOnce<T>(ctx: AppContext, key: string, compute: () => T): T {
   const m = seededStore.get(ctx.db) ?? new Map<string, unknown>();
@@ -101,8 +103,8 @@ function llmByMonth(ctx: AppContext, queue: string | null): Map<string, LlmMonth
   // Everything else with a chat id was made in this run, in the live month.
   const qm = queue ? liveQueueMap(ctx) : null;
   const liveRows = qm
-    ? all<LlmRow & { chatId: string }>(ctx, sql`SELECT ${liveMonth(ctx)} AS month, chat_id AS chatId, ${LLM_COLUMNS} FROM ai_usage WHERE chat_id IS NOT NULL AND NOT ${SEEDED_USAGE} GROUP BY chat_id, task, cache_hit`).filter((r) => qm.get(r.chatId) === queue)
-    : all<LlmRow>(ctx, sql`SELECT ${liveMonth(ctx)} AS month, ${LLM_COLUMNS} FROM ai_usage WHERE chat_id IS NOT NULL AND NOT ${SEEDED_USAGE} GROUP BY task, cache_hit`);
+    ? all<LlmRow & { chatId: string }>(ctx, sql`SELECT ${liveMonth(ctx)} AS month, chat_id AS chatId, ${LLM_COLUMNS} FROM ai_usage WHERE chat_id IS NOT NULL AND NOT ${SEEDED_USAGE} AND ${NOT_EWALLET} GROUP BY chat_id, task, cache_hit`).filter((r) => qm.get(r.chatId) === queue)
+    : all<LlmRow>(ctx, sql`SELECT ${liveMonth(ctx)} AS month, ${LLM_COLUMNS} FROM ai_usage WHERE chat_id IS NOT NULL AND NOT ${SEEDED_USAGE} AND ${NOT_EWALLET} GROUP BY task, cache_hit`);
   const out = new Map<string, LlmMonth>();
   for (const r of [...seeded, ...liveRows]) {
     const m = out.get(r.month) ?? { calls: 0, cacheHits: 0, tokensIn: 0, tokensOut: 0, tokensCached: 0, fullHistoryTokensEst: 0, costRm: 0, roiCostRm: 0 };
@@ -309,7 +311,7 @@ export function interventionRows(ctx: AppContext, f: Filters, page: number | nul
 }
 
 export function llmCallRows(ctx: AppContext, f: Filters, page: number | null): { total: number; items: z.infer<typeof WaLlmCallList>["items"] } {
-  const w = [sql`chat_id IS NOT NULL`];
+  const w = [sql`chat_id IS NOT NULL`, NOT_EWALLET];
   if (f.month) w.push(sql`(CASE WHEN ${SEEDED_USAGE} THEN substr(at, 1, 7) ELSE ${liveMonth(ctx)} END) = ${f.month}`);
   if (f.chatId) w.push(sql`chat_id = ${f.chatId}`);
   if (f.task) w.push(sql`task = ${f.task}`);
