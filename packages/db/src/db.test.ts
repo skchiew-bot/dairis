@@ -86,17 +86,27 @@ describe("demo database", () => {
     ]);
   });
 
+  const inWorld = (t: string, world: string) => (sqlite.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE world = ?`).get(world) as { n: number }).n;
+
   it("seeds five earlier resolved tickets, ten Gold Cases and two playbooks", () => {
-    expect(count("gold_cases")).toBe(10);
-    expect(count("gold_case_versions")).toBe(10);
-    expect(count("playbooks")).toBe(2);
+    expect(inWorld("gold_cases", "telco")).toBe(10);
+    expect((sqlite.prepare("SELECT COUNT(*) AS n FROM gold_case_versions v JOIN gold_cases g ON g.id = v.gold_case_id WHERE g.world = 'telco'").get() as { n: number }).n).toBe(10);
+    expect(inWorld("playbooks", "telco")).toBe(2);
     expect((sqlite.prepare("SELECT COUNT(*) AS n FROM tickets WHERE id IN ('DEMO-102977','DEMO-102841','DEMO-102760','DEMO-102655','DEMO-102912') AND status='resolved'").get() as { n: number }).n).toBe(5);
   });
 
   it("sets each Gold Case header status by the rule in docs/gold-cases.md", () => {
-    const rows = sqlite.prepare("SELECT id, status, live_version AS live FROM gold_cases ORDER BY id").all() as { id: string; status: string; live: number | null }[];
+    const rows = sqlite.prepare("SELECT id, status, live_version AS live FROM gold_cases WHERE world = 'telco' ORDER BY id").all() as { id: string; status: string; live: number | null }[];
     expect(rows.map((r) => `${r.id}:${r.status}:${r.live}`)).toEqual(["GC-011:approved:1", "GC-012:approved:1", "GC-013:approved:1", "GC-014:approved:1", "GC-015:approved:1", "GC-016:pending_review:null", "GC-017:returned:null", "GC-018:withdrawn:null", "GC-019:approved:1", "GC-020:pending_review:null"]);
     expect((sqlite.prepare("SELECT status, live_version AS live FROM playbooks WHERE id='PB-022'").get() as { status: string; live: number }).status).toBe("approved");
+  });
+
+  it("seeds Sutera Pay's Live Gold Cases and playbooks in the ewallet world, with no new tickets or customers", () => {
+    const rows = sqlite.prepare("SELECT id, status, live_version AS live FROM gold_cases WHERE world = 'ewallet' ORDER BY id").all() as { id: string; status: string; live: number | null }[];
+    expect(rows.map((r) => `${r.id}:${r.status}:${r.live}`)).toEqual(["GC-SP-001:approved:1", "GC-SP-002:approved:1", "GC-SP-003:approved:1", "GC-SP-004:pending_review:null"]);
+    expect((sqlite.prepare("SELECT id FROM playbooks WHERE world = 'ewallet' ORDER BY id").all() as { id: string }[]).map((r) => r.id)).toEqual(["PB-SP-001", "PB-SP-002"]);
+    expect((sqlite.prepare("SELECT COUNT(*) AS n FROM tickets WHERE id IN ('DEMO-100412','DEMO-100437')").get() as { n: number }).n).toBe(0);
+    expect((sqlite.prepare("SELECT action FROM audit_events WHERE target='GC-SP-001' ORDER BY at").all() as { action: string }[]).map((r) => r.action)).toEqual(["gold_case.submitted", "gold_case.approved"]);
   });
 
   it("writes an audit history for the seeded Gold Cases", () => {

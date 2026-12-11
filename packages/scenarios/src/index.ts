@@ -296,6 +296,96 @@ export const GoldFile = z.object({
 });
 export type GoldFile = z.infer<typeof GoldFile>;
 
+// ---------- Live Gold Cases (gold-cases-sutera-pay.yaml): Sutera Pay's own Gold Cases and Playbooks for Live mode. ----------
+
+export const LiveGoldFile = z.object({
+  brand: z.string().min(1),
+  caption: z.string().min(1),
+  policyCaption: z.string().min(1),
+  /** New Live items take the next number after these, so a Live id never meets a Simulator id. */
+  idPrefixes: z.object({ goldCase: z.string().regex(/^GC-[A-Z]+-$/), playbook: z.string().regex(/^PB-[A-Z]+-$/) }),
+  teams: z.array(z.string()).min(1),
+  /** As GoldFile.taxonomy, but a Live chat is classified by its persona (live-ewallet.yaml), not by cues or a handover intent. */
+  taxonomy: z.array(z.object({ id: z.string(), label: z.string(), scenarios: z.array(z.object({ id: z.string(), label: z.string(), classification: z.string(), personas: z.array(z.string()).min(1), articleId: z.string().nullable().default(null) })).min(1) })).min(1),
+  /** Earlier closed Live chats that seeded resolved-case Gold Cases cite. No customer data: the persona and the date only. */
+  historicalCases: z.array(z.object({ id: z.string().regex(/^DEMO-\d+$/), personaId: z.string(), closed: Stamp })),
+  goldCases: GoldFile.shape.goldCases,
+  playbooks: GoldFile.shape.playbooks,
+  playbookDraftDefaults: GoldFile.shape.playbookDraftDefaults,
+});
+export type LiveGoldFile = z.infer<typeof LiveGoldFile>;
+
+const ID_NRIC = /\b\d{6}-\d{2}-\d{4}\b|\b\d{12}\b/;
+const ID_PHONE = /\+\s?60[\d\s-]{7,}\d|\b60\d{9,10}\b/;
+const ID_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/;
+const ID_POSTCODE = /\b\d{5}\b/;
+
+/**
+ * One line per problem in the Live Gold Case data. It must stand on its own (Sutera Pay articles, personas, the demo people) and never meet the
+ * Simulator's: ids carry the Live prefixes and differ from every telco id, and no text names Kirana or holds an identifier the server scan would block.
+ */
+export function liveGoldIssues(lg: LiveGoldFile, gold: GoldFile, live: Pick<LiveFile, "personas">, kb: Pick<KbFile, "articles">): string[] {
+  const out: string[] = [];
+  const f = "gold-cases-sutera-pay.yaml";
+  const articles = new Set(kb.articles.map((a) => a.id));
+  const personas = new Set(live.personas.map((p) => p.id));
+  const staff = new Set(gold.staff.map((p) => p.id));
+  const scenarios = new Map(lg.taxonomy.flatMap((c) => c.scenarios.map((s) => [s.id, c.id] as const)));
+  const telcoIds = new Set([...gold.goldCases.map((c) => c.id), ...gold.playbooks.map((p) => p.id), ...gold.historicalTickets.map((t) => t.id)]);
+  const seen = new Map<string, number>();
+  for (const s of lg.taxonomy.flatMap((c) => c.scenarios)) {
+    if (s.articleId && !articles.has(s.articleId)) out.push(`${f}: scenario ${s.id} cites unknown article ${s.articleId}`);
+    for (const p of s.personas) {
+      if (!personas.has(p)) out.push(`${f}: scenario ${s.id} names unknown persona ${p}`);
+      seen.set(p, (seen.get(p) ?? 0) + 1);
+    }
+  }
+  for (const p of personas) if (seen.get(p) !== 1) out.push(`${f}: persona ${p} must sit in exactly one scenario`);
+  const historical = new Set(lg.historicalCases.map((h) => h.id));
+  for (const h of lg.historicalCases) {
+    if (!personas.has(h.personaId)) out.push(`${f}: historical case ${h.id} names unknown persona ${h.personaId}`);
+    if (telcoIds.has(h.id)) out.push(`${f}: historical case ${h.id} is also a Simulator ticket`);
+  }
+  const ids = [...lg.goldCases.map((c) => c.id), ...lg.playbooks.map((p) => p.id)];
+  if (new Set(ids).size !== ids.length) out.push(`${f}: ids must be unique`);
+  const textIssues = (where: string, texts: Array<string | null | undefined>) => {
+    for (const t of texts) {
+      if (!t) continue;
+      if (/kirana/i.test(t)) out.push(`${where}: names Kirana`);
+      for (const [re, kind] of [[ID_NRIC, "an NRIC"], [ID_PHONE, "a phone number"], [ID_EMAIL, "an email address"], [ID_POSTCODE, "a postcode"]] as const) if (re.test(t)) out.push(`${where}: holds ${kind}`);
+    }
+  };
+  const review = (where: string, v: { submittedBy: string; assignedReviewer: string; decidedBy: string | null; teamScope: string[]; categoryId: string; scenarioId: string }) => {
+    for (const who of [v.submittedBy, v.assignedReviewer, v.decidedBy]) if (who && !staff.has(who)) out.push(`${where}: unknown person ${who}`);
+    if (v.submittedBy === v.assignedReviewer) out.push(`${where}: the submitter cannot be the reviewer`);
+    for (const t of v.teamScope) if (!lg.teams.includes(t)) out.push(`${where}: unknown team ${t}`);
+    if (scenarios.get(v.scenarioId) !== v.categoryId) out.push(`${where}: scenario ${v.scenarioId} is not in category ${v.categoryId}`);
+  };
+  const approvedIn = new Map<string, string>();
+  for (const c of lg.goldCases) {
+    if (!c.id.startsWith(lg.idPrefixes.goldCase) || telcoIds.has(c.id)) out.push(`${f}: Gold Case ${c.id} must start with ${lg.idPrefixes.goldCase}`);
+    if (c.sourceType === "resolved_case" && (!c.sourceRef || !historical.has(c.sourceRef))) out.push(`${f}: ${c.id} cites ${c.sourceRef}, which is not a historical case`);
+    if (c.sourceType === "qa_interaction") out.push(`${f}: ${c.id} cannot be a QA reviewed interaction (Live has no QA review)`);
+    for (const v of c.versions) {
+      const where = `${f}: ${c.id} v${v.version}`;
+      review(where, v);
+      textIssues(where, [v.title, v.recommendedHandling, v.appliesWhen, v.exampleContent, v.reviewerNotes, v.decisionNote]);
+      if (v.status === "approved") approvedIn.set(c.id, v.categoryId);
+    }
+  }
+  for (const p of lg.playbooks) {
+    if (!p.id.startsWith(lg.idPrefixes.playbook) || telcoIds.has(p.id)) out.push(`${f}: Playbook ${p.id} must start with ${lg.idPrefixes.playbook}`);
+    for (const v of p.versions) {
+      const where = `${f}: ${p.id} v${v.version}`;
+      review(where, v);
+      for (const id of v.goldCaseIds) if (approvedIn.get(id) !== v.categoryId) out.push(`${where}: ${id} is not an approved Live Gold Case in ${v.categoryId}`);
+      for (const i of [...v.verify, ...v.steps]) if (i.articleId && !articles.has(i.articleId)) out.push(`${where}: cites unknown article ${i.articleId}`);
+      textIssues(where, [v.title, v.appliesWhen, v.escalateWhen, v.closeWhen, v.notice, ...v.verify.map((i) => i.text), ...v.steps.flatMap((s) => [s.text, s.detail, ...s.branches.flatMap((b) => [b.when, b.then])])]);
+    }
+  }
+  return out;
+}
+
 /** Every Kept Warm message's tag starts with this, so the waiting rules can tell it from a reminder or a step message. */
 export const KEPT_WARM_TAG_PREFIX = "Airis to Customer · Kept Warm";
 
@@ -443,6 +533,9 @@ export function loadScenarios() {
   // Agent Types a Technical Reply (Demo) in Live: each persona's draft must read as Hard to Follow for an everyday reader (enough glossary terms).
   for (const p of live.personas) if (findAll(p.technicalDraft, articulator.glossary.map((g) => g.term)).length < articulator.fit.hardAt) liveProblems.push(`live-ewallet.yaml: persona ${p.id} technicalDraft needs at least ${articulator.fit.hardAt} articulator.yaml glossary terms`);
   if (liveProblems.length) throw new Error(`Live mode data: ${liveProblems.join(" | ")}`);
+  const liveGold = LiveGoldFile.parse(read("gold-cases-sutera-pay.yaml"));
+  const liveGoldProblems = liveGoldIssues(liveGold, gold, live, kb);
+  if (liveGoldProblems.length) throw new Error(`Live Gold Cases: ${liveGoldProblems.join(" | ")}`);
   const articulate = ArticulateFile.parse(read("articulate.yaml"));
   const articulateProblems = articulateIssues(articulate, articulator, [...scriptedAgentTexts(chats), ...kb.articles.map((a) => ({ where: `kb ${a.id} agentAnswer`, text: a.agentAnswer }))]);
   if (articulateProblems.length) throw new Error(`articulate.yaml: ${articulateProblems.join(" | ")}`);
@@ -450,6 +543,7 @@ export function loadScenarios() {
     chats,
     live,
     kb,
+    liveGold,
     reminders,
     waCost,
     surveys: SurveyFile.parse(read("surveys.yaml")),

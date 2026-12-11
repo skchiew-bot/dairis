@@ -2184,3 +2184,25 @@ export type LiveDemoDraftKind = z.infer<typeof LiveDemoDraftKind>;
 export const LiveDemoDraft = z.object({ kind: LiveDemoDraftKind });
 export const LiveDemoDraftResponse = z.object({ chatId: z.string(), kind: LiveDemoDraftKind, text: z.string().min(1) });
 export type LiveDemoDraftResponse = z.infer<typeof LiveDemoDraftResponse>;
+// ---------- Live Gold Cases ----------
+// Gold Cases and Playbooks serve the session's world (docs/live-ewallet.md, section Gold Cases). Live (ewallet) items are Sutera Pay's,
+// seeded from packages/scenarios/data/gold-cases-sutera-pay.yaml; an item of the other world is 404. The shapes above are unchanged.
+
+/** GET /v1/gold-cases/world (signed in): the world the Gold Cases screen serves and its words, from YAML. */
+export const GoldWorldInfo = z.object({
+  world: World,
+  /** "Sutera Pay" in Live; null in the Simulator. */
+  brand: z.string().nullable(),
+  /** The line under the library and the queue in Live, e.g. "Sutera Pay Care · Fictional, for the demo". null: the Simulator keeps its own line. */
+  caption: z.string().nullable(),
+  /** The policy line on Live Gold Case and Playbook pages, e.g. "Sutera Pay policy · Fictional, for the demo". null in the Simulator. */
+  policyCaption: z.string().nullable(),
+});
+export type GoldWorldInfo = z.infer<typeof GoldWorldInfo>;
+
+/**
+ * POST /v1/auth/live/switch (a Live session): sign in again as another demo person, staying in the Live world, so a second person can review.
+ * Returns Session (world ewallet, team the Live team). 401 without a Live session, 404 unknown person. Audited auth.live_switched.
+ */
+export const LiveSwitchUser = z.object({ agentId: z.string().min(1) });
+export type LiveSwitchUser = z.infer<typeof LiveSwitchUser>;

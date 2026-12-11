@@ -646,7 +646,8 @@ describe("the Mock provider as the customer", () => {
     await post("/v1/channels/whatsapp/webhook", waPayload(a.from, a.opener));
     const panel = (await get(`/v1/chats/${a.chatId}/airis`, live)).json();
     expect(panel.brief.article.id).toMatch(/^KB-SP-\d\d$/);
-    expect(panel.brief.playbook).toBeNull();
+    // Only a Sutera Pay playbook can be recommended in Live (gold-cases-sutera-pay.yaml), never a Simulator one.
+    if (panel.brief.playbook) expect(panel.brief.playbook.playbookId).toMatch(/^PB-SP-\d{3}$/);
     expect(panel.surveyOnClose).toBeNull();
     const chat = app.ctx.db.select().from(schema.chats).where(eq(schema.chats.id, a.chatId)).get()!;
     const persona = app.ctx.scenarios.live.personas.find((p) => p.id === chat.scenarioId)!;

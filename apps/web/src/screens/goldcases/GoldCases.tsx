@@ -3,7 +3,7 @@ import type { Event } from "@dairis/contracts";
 import "../shared/shared.css";
 import "../workbench/workbench.css";
 import "./goldcases.css";
-import { getGoldQueue } from "../../api/client";
+import { getGoldQueue, getGoldWorld } from "../../api/client";
 import { useSession } from "../../api/session";
 import { useEventStream } from "../../api/events";
 import { Link, navigate } from "../../router";
@@ -18,6 +18,7 @@ import { PlaybooksList } from "./PlaybooksList";
 import { PlaybookDetailPage } from "./PlaybookDetail";
 import { PlaybookEditor } from "./PlaybookEditor";
 import { useLoad } from "./useLoad";
+import { GoldWorldContext } from "./goldWorld";
 
 export type Route =
   | { page: "library" } | { page: "new" } | { page: "queue" } | { page: "playbooks" } | { page: "playbook-new" }
@@ -49,6 +50,7 @@ function Screen({ path, agentId, token, permissions }: { path: string; agentId: 
   const route = parseRoute(path);
   const [bump, setBump] = useState(0);
   const queue = useLoad(getGoldQueue, "queue", bump);
+  const world = useLoad(getGoldWorld, "world");
   const onEvent = useCallback((e: Event) => { if (e.type === "guidance.updated") setBump((n) => n + 1); }, []);
   const stream = useEventStream(token, agentId, onEvent);
   const refresh = useCallback(() => { setBump((n) => n + 1); queue.reload(); }, [queue]);
@@ -58,6 +60,7 @@ function Screen({ path, agentId, token, permissions }: { path: string; agentId: 
   const can = { submit: permissions.includes("gold_case.submit"), review: permissions.includes("gold_case.review") };
 
   return (
+    <GoldWorldContext.Provider value={world.data}>
     <div className="gc-root">
       <ScreenHeader />
       <PageTitle title="Gold Cases" />
@@ -79,6 +82,7 @@ function Screen({ path, agentId, token, permissions }: { path: string; agentId: 
       </div>
       <ApiBarConnected stream={stream} />
     </div>
+    </GoldWorldContext.Provider>
   );
 }
 

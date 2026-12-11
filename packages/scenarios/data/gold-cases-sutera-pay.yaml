@@ -1,0 +1,319 @@
+# Gold Cases and Playbooks for Live mode: Sutera Pay, a fictional Malaysian e-wallet. FICTIONAL, written for the demo.
+# Design: docs/live-ewallet.md (section Gold Cases) and docs/gold-cases.md. Policy facts come only from kb-sutera-pay.yaml.
+# Reusable content never names a customer or holds an NRIC, phone number, email address or postcode, and never names another brand.
+# The people are the same demo people as gold-cases.yaml (staff:); in Live their team reads as the Live team below.
+
+brand: Sutera Pay
+# The line under the library and the review queue in Live.
+caption: "Sutera Pay Care · Fictional, for the demo"
+# The policy line on Live Gold Case and Playbook pages (the same words as the Sutera Pay article viewer).
+policyCaption: "Sutera Pay policy · Fictional, for the demo"
+
+# Live ids never meet the Simulator's GC-0nn and PB-0nn: new Live items take the next number after these prefixes.
+idPrefixes: { goldCase: "GC-SP-", playbook: "PB-SP-" }
+
+teams: [Sutera Pay Care]
+
+# Categories and scenarios. personas: the live-ewallet.yaml personas a Live chat is classified by (each persona sits in exactly one scenario).
+# articleId: the recommended Sutera Pay article (kb-sutera-pay.yaml).
+taxonomy:
+  - id: sp-payments
+    label: Payments and Transfers
+    scenarios:
+      - id: sp-unauthorised-payment
+        label: Unauthorised Payment
+        classification: Unauthorised payment
+        personas: [abusive_unauthorised]
+        articleId: KB-SP-04
+      - id: sp-failed-reload
+        label: Failed Reload Charged
+        classification: Failed reload
+        personas: [abusive_reload]
+        articleId: KB-SP-02
+      - id: sp-pending-transfer
+        label: Pending DuitNow Transfer
+        classification: Pending transfer
+        personas: [inquiry_duitnow]
+        articleId: KB-SP-03
+  - id: sp-fees
+    label: Fees and Waivers
+    scenarios:
+      - id: sp-fee-waiver
+        label: Fee Waiver Request
+        classification: Fee waiver request
+        personas: [waiver_paylater, waiver_reload_fee, waiver_repeat]
+        articleId: KB-SP-07
+  - id: sp-security
+    label: Scams and Security
+    scenarios:
+      - id: sp-scam-transfer
+        label: Transfer to a Scammer
+        classification: Scam report
+        personas: [scam_victim]
+        articleId: KB-SP-05
+  - id: sp-wallet
+    label: Wallet and Device
+    scenarios:
+      - id: sp-wallet-limit
+        label: Raise Wallet Limit
+        classification: Wallet limit
+        personas: [inquiry_limit]
+        articleId: KB-SP-01
+      - id: sp-new-device
+        label: New Phone Login
+        classification: New device login
+        personas: [inquiry_device]
+        articleId: KB-SP-11
+
+# Earlier closed Live chats (resolved cases) that seeded Gold Cases cite. They hold no customer data: the persona and the date only.
+historicalCases:
+  - { id: DEMO-100412, personaId: waiver_paylater, closed: 2026-11-24 }
+  - { id: DEMO-100437, personaId: scam_victim, closed: 2026-11-27 }
+
+goldCases:
+  - id: GC-SP-001
+    sourceType: resolved_case
+    sourceRef: DEMO-100412
+    versions:
+      - version: 1
+        status: approved
+        categoryId: sp-fees
+        scenarioId: sp-fee-waiver
+        title: "First PayLater Late Fee: Check, Then Waive It Once"
+        recommendedHandling: |-
+          Verify identity before discussing the wallet.
+          Check that the wallet is in good standing and that this is the first waiver request in 12 months.
+          Only then grant the goodwill waiver of the RM 10 late fee, and record the reason.
+          Remind the customer that instalments are due on the 5th.
+        appliesWhen: A verified customer asks to waive their first PayLater late fee in 12 months.
+        exampleContent: null
+        exampleFileName: null
+        highlights: []
+        reviewerNotes: null
+        teamScope: [Sutera Pay Care]
+        submittedBy: chiew
+        submittedAt: 2026-11-25T10:05:00+08:00
+        assignedReviewer: aisyah
+        decidedBy: aisyah
+        decidedAt: 2026-11-26T14:20:00+08:00
+        decisionNote: Checked eligibility before promising anything, and recorded the reason.
+
+  - id: GC-SP-002
+    sourceType: authored_example
+    sourceRef: null
+    versions:
+      - version: 1
+        status: approved
+        categoryId: sp-fees
+        scenarioId: sp-fee-waiver
+        title: "Second Waiver in 12 Months: Explain, Then Ask a Supervisor"
+        recommendedHandling: |-
+          Verify identity before discussing the wallet.
+          Check the waiver history. A second request within 12 months is outside what an agent may grant.
+          Explain the policy calmly and never promise the waiver.
+          Raise the request for supervisor approval and say when the customer will hear back.
+        appliesWhen: A customer asks for a fee waiver after already receiving one in the last 12 months.
+        exampleContent: |-
+          Customer: I was charged a late fee again. Please remove it.
+          Agent: I understand. I have checked your wallet, and a goodwill waiver was already given this year, so I cannot remove this one myself. I have asked my supervisor to review it, and you will hear back in this chat.
+        exampleFileName: null
+        highlights: []
+        reviewerNotes: null
+        teamScope: [Sutera Pay Care]
+        submittedBy: aisyah
+        submittedAt: 2026-11-27T09:30:00+08:00
+        assignedReviewer: rina
+        decidedBy: rina
+        decidedAt: 2026-11-28T11:15:00+08:00
+        decisionNote: A clear worked example of saying no without a promise.
+
+  - id: GC-SP-003
+    sourceType: resolved_case
+    sourceRef: DEMO-100437
+    versions:
+      - version: 1
+        status: approved
+        categoryId: sp-security
+        scenarioId: sp-scam-transfer
+        title: "Scam Transfer: Freeze the Wallet, Then Call 997"
+        recommendedHandling: |-
+          Freeze the wallet at once.
+          Tell the customer to call the National Scam Response Centre on 997 as soon as possible and to make a police report.
+          Remind the customer that Sutera Pay never asks for a PIN or OTP.
+          Never promise the money back.
+        appliesWhen: A customer says they sent money to someone who turned out to be a scammer.
+        exampleContent: null
+        exampleFileName: null
+        highlights: []
+        reviewerNotes: null
+        teamScope: [Sutera Pay Care]
+        submittedBy: chiew
+        submittedAt: 2026-11-28T16:40:00+08:00
+        assignedReviewer: aisyah
+        decidedBy: aisyah
+        decidedAt: 2026-11-29T10:05:00+08:00
+        decisionNote: Froze the wallet first and gave the 997 number without promising recovery.
+
+  - id: GC-SP-004
+    sourceType: authored_example
+    sourceRef: null
+    versions:
+      - version: 1
+        status: pending_review
+        categoryId: sp-payments
+        scenarioId: sp-pending-transfer
+        title: "DuitNow Pending Over 30 Minutes: Check the Status"
+        recommendedHandling: |-
+          Verify identity before discussing the wallet.
+          When a DuitNow transfer has been pending for more than 30 minutes, check its status for the customer.
+          Explain that the money either arrives or returns to the wallet within 1 working day.
+        appliesWhen: A customer asks why a DuitNow transfer still shows as pending.
+        exampleContent: |-
+          Customer: My transfer has been pending for 40 minutes.
+          Agent: Thanks for waiting. I am checking the transfer now. The money either arrives at the recipient or returns to your wallet within 1 working day.
+        exampleFileName: null
+        highlights: []
+        reviewerNotes: null
+        teamScope: [Sutera Pay Care]
+        submittedBy: chiew
+        submittedAt: 2026-12-02T09:10:00+08:00
+        assignedReviewer: aisyah
+        decidedBy: null
+        decidedAt: null
+        decisionNote: null
+
+playbooks:
+  - id: PB-SP-001
+    versions:
+      - version: 1
+        status: approved
+        categoryId: sp-fees
+        scenarioId: sp-fee-waiver
+        title: Fee Waiver Request
+        goldCaseIds: [GC-SP-001, GC-SP-002]
+        appliesWhen: A customer asks Sutera Pay to waive a PayLater late fee or a reload fee.
+        notice: Never promise a waiver before checking eligibility.
+        verify:
+          - id: v1
+            text: Verify identity
+            doneLabel: Identity verified
+            detail: Use the three checks before discussing the wallet.
+            articleId: null
+            signal: { kind: identity_verified }
+        steps:
+          - id: s1
+            text: Check the waiver history and the wallet's standing
+            doneLabel: Eligibility checked
+            detail: One goodwill waiver per customer per 12 months, for a wallet in good standing.
+            articleId: KB-SP-07
+            kind: decision
+            branches:
+              - when: This is the first waiver request in 12 months
+                then: Grant the goodwill waiver and record the reason
+                goldCaseIds: [GC-SP-001]
+              - when: A waiver was already given in the last 12 months
+                then: Explain the policy and raise it for supervisor approval
+                goldCaseIds: [GC-SP-002]
+            signal: { kind: agent_confirms }
+            stpCandidate: false
+            stpNote: null
+          - id: s2
+            text: Tell the customer the outcome without promising more
+            doneLabel: Outcome explained
+            detail: Use only the facts in the Fee Waivers article.
+            articleId: KB-SP-07
+            kind: step
+            branches: []
+            signal: { kind: agent_said, any: [waiver, waive, supervisor] }
+            stpCandidate: false
+            stpNote: null
+          - id: s3
+            text: Log the outcome
+            doneLabel: Outcome logged
+            detail: Open the case and record the reason for the decision.
+            articleId: null
+            kind: step
+            branches: []
+            signal: { kind: case_opened }
+            stpCandidate: false
+            stpNote: null
+        escalateWhen: Ask a supervisor when the customer is not eligible for a goodwill waiver, or the fee is above the agent's limit.
+        closeWhen: Close as Resolved once the customer knows the outcome and the case records the reason.
+        teamScope: [Sutera Pay Care]
+        resolvedDifferences:
+          - id: d1
+            topic: Whether the agent may grant the waiver
+            stepId: s1
+            options:
+              - { goldCaseId: GC-SP-001, sourceType: resolved_case, action: "Grant the goodwill waiver" }
+              - { goldCaseId: GC-SP-002, sourceType: authored_example, action: "Raise it for supervisor approval" }
+        submittedBy: aisyah
+        submittedAt: 2026-11-30T10:00:00+08:00
+        assignedReviewer: rina
+        decidedBy: rina
+        decidedAt: 2026-12-01T09:45:00+08:00
+        decisionNote: Matches the Fee Waivers article. Approval publishes guidance only.
+
+  - id: PB-SP-002
+    versions:
+      - version: 1
+        status: approved
+        categoryId: sp-security
+        scenarioId: sp-scam-transfer
+        title: Scam Transfer Response
+        goldCaseIds: [GC-SP-003]
+        appliesWhen: A customer says they transferred money to a scammer.
+        notice: Never promise the money back.
+        verify:
+          - id: v1
+            text: Verify identity
+            doneLabel: Identity verified
+            detail: Use the three checks before discussing the wallet.
+            articleId: null
+            signal: { kind: identity_verified }
+        steps:
+          - id: s1
+            text: Freeze the wallet at once
+            doneLabel: Wallet frozen
+            detail: Freeze it yourself in Daisy, then confirm here.
+            articleId: KB-SP-05
+            kind: step
+            branches: []
+            signal: { kind: agent_confirms }
+            stpCandidate: false
+            stpNote: null
+          - id: s2
+            text: Tell the customer to call 997 and make a police report
+            doneLabel: 997 explained
+            detail: The National Scam Response Centre is on 997.
+            articleId: KB-SP-05
+            kind: step
+            branches: []
+            signal: { kind: agent_said, any: ["997", police report] }
+            stpCandidate: false
+            stpNote: null
+          - id: s3
+            text: Log the outcome
+            doneLabel: Outcome logged
+            detail: Open the case and record that the wallet is frozen.
+            articleId: null
+            kind: step
+            branches: []
+            signal: { kind: case_opened }
+            stpCandidate: false
+            stpNote: null
+        escalateWhen: Escalate to the Fraud team if more money left the wallet after the freeze.
+        closeWhen: Close as Resolved once the wallet is frozen and the customer knows to call 997.
+        teamScope: [Sutera Pay Care]
+        resolvedDifferences: []
+        submittedBy: aisyah
+        submittedAt: 2026-11-30T11:00:00+08:00
+        assignedReviewer: rina
+        decidedBy: rina
+        decidedAt: 2026-12-01T10:30:00+08:00
+        decisionNote: Freeze first, 997 second, no promise of recovery.
+
+playbookDraftDefaults:
+  verifyIdentity: Verify identity
+  escalateWhen: Ask a supervisor when the request is outside the agent's limits in the Sutera Pay policy.
+  closeWhen: Close as Resolved once the customer has confirmed the outcome.

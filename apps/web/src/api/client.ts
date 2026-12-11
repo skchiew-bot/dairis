@@ -7,7 +7,7 @@ import {
   ChatTimingSettings, SimulatorQuietResponse, LiveQuietResponse, LiveDemoDraftResponse, type LiveDemoDraftKind, AccountSearchResponse, SimulatorAnotherAccountResponse, RevealResponse, SendMessageResponse, Session, WebhookResponse,
   ApproveRecommendationResponse, QualityCoverage, EvaluationDetail, EvaluationList, QualityImprovements, MailboxReadResponse, QualityReviewQueue, ReviewResponse,
   ArticulateResponse, ArticulatorKeepResponse, ArticulatorQuality, SetWaitingResponse, ChatAuditTrail, NextStepDetails,
-  DemoUsers, GoldTaxonomy, GoldSourceList, GoldPrefill, GoldCaseList, GoldCaseDetail, GoldWriteResponse, GoldQueue, PlaybookList, PlaybookDetail, PlaybookDraftResponse,
+  DemoUsers, GoldTaxonomy, GoldWorldInfo, LiveSwitchUser, GoldSourceList, GoldPrefill, GoldCaseList, GoldCaseDetail, GoldWriteResponse, GoldQueue, PlaybookList, PlaybookDetail, PlaybookDraftResponse,
   type GoldCaseSubmission, type ReviewDecision, type PlaybookContent, 
   QualityRouting, SendSurveyResponse, QualitySpend, StartEvaluationResponse, SurveyDetailResponse, SurveyInsightsView,
   HoldSendResponse, HoldCancelResponse, AdviseDraftResponse, ReplyConsolidationSettings, WaOverview, WaRoi, WaBaseline, WaReconciliation, WaLiveOverview, WaLiveRoi, WaLiveBaseline, WaLiveReconciliation, WaInterventionList, WaLlmCallList, WaServiceMessageList,
@@ -61,6 +61,8 @@ export const getMeta = () => call("/v1/meta", { schema: Meta });
 export const signInDemo = (body: z.infer<typeof DemoSignIn>) => post("/v1/auth/demo", body, Session);
 /** Live sign-in (username and password). The API checks them; the password is never stored or shown here. */
 export const signInLive = (body: z.infer<typeof LiveSignIn>) => post("/v1/auth/live", body, Session);
+/** Switch Demo User inside Live: the new session stays in the Live world. */
+export const switchLiveUser = (body: z.infer<typeof LiveSwitchUser>) => post("/v1/auth/live/switch", body, Session);
 /** Whether the stored session is still known to the API (a restart ends every session). */
 export const getSessionStatus = () => call("/v1/auth/session", { schema: SessionStatus });
 export const signOutApi = () => call("/v1/auth/sign-out", { method: "POST", schema: SignOutResponse });
@@ -129,6 +131,8 @@ export const getImprovements = () => call("/v1/metrics/improvements", { schema: 
 // ---------- Gold Case Management and Playbooks ----------
 export const getDemoUsers = () => call("/v1/auth/demo-users", { schema: DemoUsers });
 export const getGoldTaxonomy = () => call("/v1/gold-cases/taxonomy", { schema: GoldTaxonomy });
+/** Which world the Gold Cases screen serves, with its Live captions (null in the Simulator). */
+export const getGoldWorld = () => call("/v1/gold-cases/world", { schema: GoldWorldInfo });
 export const getGoldSources = (sourceType: "qa_interaction" | "resolved_case") => call(`/v1/gold-cases/sources${query({ sourceType })}`, { schema: GoldSourceList });
 export const getGoldPrefill = (sourceType: "qa_interaction" | "resolved_case", sourceRef: string) => call(`/v1/gold-cases/prefill${query({ sourceType, sourceRef })}`, { schema: GoldPrefill });
 export const listGoldCases = (q: { q?: string; categoryId?: string; sourceType?: string; status?: string } = {}) => call(`/v1/gold-cases${query(q)}`, { schema: GoldCaseList });

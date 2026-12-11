@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { DemoSignIn, DemoUsers, LiveSignIn, Session, SessionStatus, SignOutResponse } from "@dairis/contracts";
+import { DemoSignIn, DemoUsers, LiveSignIn, LiveSwitchUser, Session, SessionStatus, SignOutResponse } from "@dairis/contracts";
 import { writeAudit } from "../audit/index.js";
 import { HttpError, type AppContext } from "../context.js";
 import { parseInput } from "../http.js";
@@ -80,6 +80,28 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext) {
     return SignOutResponse.parse({ ok: true });
   });
 
-  /** The people the header's Switch Demo User offers. */
-  app.get("/v1/auth/demo-users", async () => DemoUsers.parse({ users: allPeople(ctx).map((p) => ({ id: p.id, name: p.name, role: p.role, team: p.team, permissions: p.permissions })) }));
+  /**
+   * Live: Switch Demo User inside the Live world, so a second authorised person can review a Live Gold Case (two-person rule).
+   * Needs a Live session (401 otherwise). The new session is Live too, as a Simulator switch keeps the old session. Audited auth.live_switched. No password is asked again:
+   * the Live sign-in already passed, and every person here is a fictional demo person.
+   */
+  app.post("/v1/auth/live/switch", async (req, reply) => {
+    const { agentId } = parseInput(LiveSwitchUser, req.body);
+    const token = tokenOf(req);
+    const current = ctx.sessions.get(token);
+    if (!current || current.world !== "ewallet") throw new HttpError(401, "Sign in to Live first");
+    if (ctx.env.LIVE_PRODUCTION_ENABLED !== "true") throw new HttpError(403, "Live Production is not enabled. Use Simulator mode.");
+    const person = personById(ctx, agentId);
+    if (!person) throw new HttpError(404, `Demo user ${agentId} not found`);
+    const s = ctx.sessions.create(person.id, "production", "ewallet");
+    writeAudit(ctx.db, { actor: person.id, action: "auth.live_switched", target: person.id, payload: { from: current.agentId, agentId: person.id, world: "ewallet" } });
+    reply.header("set-cookie", `${SESSION_COOKIE}=${s.token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${8 * 3600}`);
+    return Session.parse({ token: s.token, agentId: person.id, agentName: person.name, mode: s.mode, world: s.world, expiresAt: new Date(s.expiresAt).toISOString(), role: person.role, team: ctx.scenarios.live.brand.team, permissions: person.permissions });
+  });
+
+  /** The people the header's Switch Demo User offers. A Live session sees them in the Live team. */
+  app.get("/v1/auth/demo-users", async (req) => {
+    const live = ctx.sessions.get(tokenOf(req))?.world === "ewallet";
+    return DemoUsers.parse({ users: allPeople(ctx).map((p) => ({ id: p.id, name: p.name, role: p.role, team: live ? ctx.scenarios.live.brand.team : p.team, permissions: p.permissions })) });
+  });
 }
