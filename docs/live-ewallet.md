@@ -30,7 +30,7 @@ Live is still a simulation. It never connects to real Daisy, Meta WhatsApp, a ti
 - Each route serves only its own world:
   - `GET /v1/chats`, every `/v1/chats/{id}/…` route, the event stream, availability and assignment serve the session's world only. A chat from the other world is 404.
   - Slots and Available are counted per world, so Simulator mode is unaffected by a Live session.
-- In Live the header shows **Workbench** and **Caira Survey Insights** (Quality and ROI, and Gold Cases are simulation screens for now). It also shows a pill **AI Customers · Simulated** in place of "Simulated Data". The queue label reads "Sutera Pay Care".
+- In Live the header shows all four screens: **Workbench**, **Caira Survey Insights**, **Quality and ROI** and **Gold Cases**, each serving the Live world only (see the sections below). It also shows a pill **AI Customers · Simulated** in place of "Simulated Data". The queue label reads "Sutera Pay Care".
 
 ## 3. Sutera Pay data (YAML, fictional)
 
@@ -327,4 +327,4 @@ Gold Cases and Playbooks now serve the session's world, like chats, surveys and 
 - **Screen.** `GET /v1/gold-cases/world` returns the brand and the captions from the YAML. In Live, the library and the queue end with "Sutera Pay Care · Fictional, for the demo". Gold Case and Playbook pages show "Sutera Pay policy · Fictional, for the demo". In the Simulator the API returns nulls, and the screen keeps "Simulated data only".
 - **Not covered yet.** Draft With Airis for a Live playbook runs on `AI_PROVIDER` (the Mock provider by default), not `AI_PROVIDER_LIVE`. It is metered without a chat, so it does not count against `LIVE_DAILY_BUDGET_RM`.
 
-Tests: `apps/api/src/gold-live.test.ts` (isolation both ways, the seed, closed Live chats as sources, submitting and reviewing with audit, the Agent Brief), `packages/scenarios/src/liveGold.test.ts`, the Live rows in `packages/db/src/db.test.ts`, and `tests/e2e/20-live-gold-cases.spec.ts` on the Live stack.
+Tests: `apps/api/src/gold-live.test.ts` (isolation both ways, the seed, closed Live chats as sources, submitting and reviewing with audit, the Agent Brief), `packages/scenarios/src/liveGold.test.ts`, the Live rows in `packages/db/src/db.test.ts`, and `tests/e2e/21-live-gold-cases.spec.ts` on the Live stack.
