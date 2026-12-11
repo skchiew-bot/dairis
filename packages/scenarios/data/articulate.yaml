@@ -101,6 +101,13 @@ glossary:
   DNS: { bm: tetapan alamat internet, zh: 网址设置 }
   provisioning: { bm: penyediaan, zh: 开通设置 }
   port-out: { bm: memindahkan nombor anda keluar, zh: 把号码转出 }
+  MCC: { bm: kod jenis kedai, zh: 商家类别代码 }
+  acquirer: { bm: bank kedai, zh: 商家的银行 }
+  ledger: { bm: rekod dompet, zh: 钱包记录 }
+  settlement: { bm: wang diproses, zh: 款项到账 }
+  liveness check: { bm: semakan swafoto, zh: 自拍验证 }
+  device binding: { bm: pautan antara dompet dan telefon anda, zh: 钱包与手机的绑定 }
+  mule account: { bm: akaun yang digunakan penipu, zh: 骗子使用的账户 }
 
 # A text that already says sorry gets no second sorry from Empathetic.
 sorryWords:

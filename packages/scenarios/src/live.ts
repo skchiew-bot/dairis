@@ -63,6 +63,8 @@ export const LivePersona = z.object({
   caseCheck: z.object({ verdict: z.string(), tone: z.string(), explanation: z.string() }),
   /** No Next Step in Live (docs/next-step-audit-trail.md): the same shape as a Simulator step's nextStep, from this persona's facts and KB articles only. */
   nextStep: StepNextStep,
+  /** More Chat Actions in Live: Agent Types a Technical Reply (Demo). Jargon-heavy but true to this persona's facts and articles, so the Articulator AI flags it. */
+  technicalDraft: z.string().min(1),
   handoverSummary: z.string().min(1),
   lastConversation: z.string().min(1),
   openers: z.array(z.string().min(1)).length(3),
@@ -118,6 +120,8 @@ export function liveIssues(live: LiveFile, kb: KbFile): string[] {
     if (nextStepMissing(ns.verified.insert, ns)) issues.push(`live-ewallet.yaml: persona ${p.id} nextStep.verified.insert does not satisfy its own mustMention`);
     if (!nextStepMissing(ns.demoDraft, ns)) issues.push(`live-ewallet.yaml: persona ${p.id} nextStep.demoDraft must miss the next step`);
     if (/\b(guarantee[ds]?|promise[ds]?|100\s?%)/i.test(ns.verified.insert)) issues.push(`live-ewallet.yaml: persona ${p.id} nextStep.verified.insert makes a promise the message check would block`);
+    if (nextStepMissing(p.technicalDraft, ns)) issues.push(`live-ewallet.yaml: persona ${p.id} technicalDraft must cover the next step, so only the Articulator AI flags it`);
+    if (/\b(guarantee[ds]?|promise[ds]?|100\s?%)/i.test(p.technicalDraft)) issues.push(`live-ewallet.yaml: persona ${p.id} technicalDraft makes a promise the message check would block`);
     const cited = /KB-SP-\d+/.exec(ns.verified.source)?.[0];
     if (!cited || !p.kbArticles.includes(cited)) issues.push(`live-ewallet.yaml: persona ${p.id} nextStep.verified.source must cite one of its own articles (${p.kbArticles.join(", ")})`);
   }

@@ -145,8 +145,11 @@ function Entry({ e, customerName, agentName, verification, inquiries, onLookUp, 
   );
 }
 
-/** Demo controls in the chat header, Simulator mode only. The menu reflects ChatDetail.customerQuiet. */
-function MoreMenu({ quiet, disabled, onQuiet, anotherAccount, onAnotherAccount, technicalDraft, onTechnicalDraft, incompleteDraft, onIncompleteDraft }: { quiet: boolean; disabled: boolean; onQuiet: (quiet: boolean) => void; anotherAccount: boolean; onAnotherAccount: () => void; technicalDraft: boolean; onTechnicalDraft: () => void; incompleteDraft: boolean; onIncompleteDraft: () => void }) {
+/**
+ * Demo controls in the chat header, for Simulator mode and Live. The menu reflects ChatDetail.customerQuiet.
+ * Live (docs/live-ewallet.md, More Chat Actions) has no Customer Asks About Another Account: the Sutera Pay world has no other accounts to find.
+ */
+function MoreMenu({ live, quiet, disabled, onQuiet, anotherAccount, onAnotherAccount, technicalDraft, onTechnicalDraft, incompleteDraft, onIncompleteDraft }: { live: boolean; quiet: boolean; disabled: boolean; onQuiet: (quiet: boolean) => void; anotherAccount: boolean; onAnotherAccount: () => void; technicalDraft: boolean; onTechnicalDraft: () => void; incompleteDraft: boolean; onIncompleteDraft: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -173,7 +176,7 @@ function MoreMenu({ quiet, disabled, onQuiet, anotherAccount, onAnotherAccount, 
         <div role="menu" aria-label="More Chat Actions" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 20, background: "#fff", border: "1px solid var(--line)", borderRadius: 12, padding: 8, boxShadow: "0 12px 32px rgba(32,20,90,0.18)", display: "flex", flexDirection: "column", gap: 2 }}>
           {item("Customer Goes Quiet (Demo)", !disabled && !quiet, () => onQuiet(true))}
           {item("Customer Replies Again (Demo)", !disabled && quiet, () => onQuiet(false))}
-          {item("Customer Asks About Another Account (Demo)", !disabled && anotherAccount, onAnotherAccount)}
+          {!live && item("Customer Asks About Another Account (Demo)", !disabled && anotherAccount, onAnotherAccount)}
           {technicalDraft && item("Agent Types a Technical Reply (Demo)", !disabled, onTechnicalDraft)}
           {incompleteDraft && item("Agent Types an Incomplete Reply (Demo)", !disabled, onIncompleteDraft)}
         </div>
@@ -187,8 +190,10 @@ export function Conversation(props: {
   onReveal: (f: FieldName, inquiry?: number) => void; onSend: (text: string, useRewrite?: boolean, sendAnyway?: boolean, articulated?: ArticulatedSend, skipNextStep?: boolean) => Promise<SendMessageResponseT | null>; onSendHeldNow: () => void; onEditHeld: () => Promise<string | null>; debounceSeconds: number; onAct: (t: "verify_identity" | "pulse_check", inquiry?: number) => void; onClose: (r: CloseReason) => void; onQuiet: (quiet: boolean) => void;
   onSelectInquiry: (n: number) => void; onAddInquiry: () => void; onLookUp: (query: string, messageId: string) => void; onAnotherAccount: () => void; onKeep: (draftHash: string) => void;
   onSetWaiting: (on: "agent" | "customer") => void; waitingNote: string | null;
+  /** Live More Chat Actions: the persona's draft from the API, or null when the call failed. */
+  onLiveDraft: (kind: "technical" | "incomplete") => Promise<string | null>;
 }) {
-  const { detail, panel, revealed, revealNote, actionNote, busy, agentName, onReveal, onSend, onSendHeldNow, onEditHeld, debounceSeconds, onAct, onClose, onQuiet, onSelectInquiry, onAddInquiry, onLookUp, onAnotherAccount, onKeep, onSetWaiting, waitingNote } = props;
+  const { detail, panel, revealed, revealNote, actionNote, busy, agentName, onReveal, onSend, onSendHeldNow, onEditHeld, debounceSeconds, onAct, onClose, onQuiet, onSelectInquiry, onAddInquiry, onLookUp, onAnotherAccount, onKeep, onSetWaiting, waitingNote, onLiveDraft } = props;
   const simulator = useSession()?.mode === "simulator";
   const p = panel.data;
   const closedNow = !!p?.closed || detail.section === "ended";
@@ -307,6 +312,15 @@ export function Conversation(props: {
     setNsDetails(null);
     composerRef.current?.focus();
   };
+  /** Live More Chat Actions: the API gives the persona's draft; it goes in the reply box like the Simulator's. */
+  const fillLiveDraft = async (kind: "technical" | "incomplete") => {
+    const text = await onLiveDraft(kind);
+    if (text === null) return;
+    setNotice(null);
+    if (kind === "incomplete") clearNextStep();
+    d.fill(text);
+    composerRef.current?.focus();
+  };
   const bundled = d.advisories?.bundledQuestions && d.advisories.bundledQuestions.missing.length ? d.advisories.bundledQuestions : null;
   const exceptionAdvice = d.advisories?.exception ?? null;
 
@@ -343,7 +357,8 @@ export function Conversation(props: {
           <StatusPill tone="neutral">{QUEUE_NAME}</StatusPill>
           {emotion ? <StatusPill tone={emotionTone(emotion)}><SentimentIcon emotion={emotion} />{emotion}</StatusPill> : <StatusPill tone="neutral">Not Read Yet</StatusPill>}
           {strip && <StatusPill tone={closed ? "neutral" : "ok"}>{strip}</StatusPill>}
-          {simulator && <MoreMenu quiet={detail.customerQuiet} disabled={closed || waiting || busy} onQuiet={onQuiet} anotherAccount={detail.anotherAccountDemo} onAnotherAccount={onAnotherAccount} technicalDraft={!!detail.articulatorDemoDraft} onTechnicalDraft={() => { setNotice(null); d.fill(detail.articulatorDemoDraft ?? ""); composerRef.current?.focus(); }} incompleteDraft={!!detail.nextStepDemoDraft} onIncompleteDraft={() => { setNotice(null); clearNextStep(); d.fill(detail.nextStepDemoDraft ?? ""); composerRef.current?.focus(); }} />}
+          {liveWorld && <MoreMenu live quiet={detail.customerQuiet} disabled={closed || waiting || busy} onQuiet={onQuiet} anotherAccount={false} onAnotherAccount={onAnotherAccount} technicalDraft onTechnicalDraft={() => void fillLiveDraft("technical")} incompleteDraft onIncompleteDraft={() => void fillLiveDraft("incomplete")} />}
+          {simulator && !liveWorld && <MoreMenu live={false} quiet={detail.customerQuiet} disabled={closed || waiting || busy} onQuiet={onQuiet} anotherAccount={detail.anotherAccountDemo} onAnotherAccount={onAnotherAccount} technicalDraft={!!detail.articulatorDemoDraft} onTechnicalDraft={() => { setNotice(null); d.fill(detail.articulatorDemoDraft ?? ""); composerRef.current?.focus(); }} incompleteDraft={!!detail.nextStepDemoDraft} onIncompleteDraft={() => { setNotice(null); clearNextStep(); d.fill(detail.nextStepDemoDraft ?? ""); composerRef.current?.focus(); }} />}
         </span>
       </div>
       <InquiryBar inquiries={detail.inquiries} active={detail.activeInquiry} canAdd={!closed && !waiting} onSelect={onSelectInquiry} onAdd={onAddInquiry} />

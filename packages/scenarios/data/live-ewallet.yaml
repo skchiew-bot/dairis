@@ -100,6 +100,8 @@ personas:
         text: File a dispute in the app. The investigation finishes within 14 working days.
         source: Sutera Pay policy KB-SP-04
         insert: Please file a dispute for the payment in the app. The investigation finishes within 14 working days.
+    # More Chat Actions in Live: Agent Types a Technical Reply (Demo). Covers the next step, but uses glossary terms so the Articulator AI flags it.
+    technicalDraft: "I have sent the RM 249.90 card-not-present debit and its MCC to the acquirer and put a hold on your ledger. Once you file a dispute in the app, the investigation finishes within 14 working days."
     handoverSummary: |-
       Path: Language › Payments › Report a transaction › Agent
       Summary: Says RM 249.90 left the wallet at 11:42 pm and they did not make the payment
@@ -156,6 +158,8 @@ personas:
         text: A charged failed reload reverses by itself within 3 working days. After that, a Reload Investigation brings the refund within 7 working days.
         source: Sutera Pay policy KB-SP-02
         insert: If it has not reversed by itself within 3 working days, I raise a Reload Investigation, and the refund comes within 7 working days.
+    # More Chat Actions in Live: Agent Types a Technical Reply (Demo). Covers the next step, but uses glossary terms so the Articulator AI flags it.
+    technicalDraft: "Your RM 100 FPX reload failed before settlement, so the debit never posted to your ledger. If the bank reversal has not come back within 3 working days, I raise a Reload Investigation, and the refund comes within 7 working days."
     handoverSummary: |-
       Path: Language › Reload › Failed reload › Agent
       Summary: RM 100 reload failed two days ago but the bank account was charged
@@ -228,6 +232,8 @@ personas:
         text: Verify in the app with a photo of the MyKad and a selfie. It usually takes 10 minutes, and the limit becomes RM 5,000.
         source: Sutera Pay policy KB-SP-01
         insert: To raise it, verify your wallet in the app with a photo of your MyKad and a selfie. The upgrade usually takes 10 minutes, and the limit becomes RM 5,000.
+    # More Chat Actions in Live: Agent Types a Technical Reply (Demo). Covers the next step, but uses glossary terms so the Articulator AI flags it.
+    technicalDraft: "Your wallet is on the Basic tier, so your ledger is capped at RM 200 and an RM 1,800 debit is declined. To lift the cap, complete eKYC in the app with your MyKad and a liveness check. The tier upgrade usually takes 10 minutes, and the cap becomes RM 5,000."
     handoverSummary: |-
       Path: Language › Account › Wallet limit › Agent
       Summary: Basic wallet user wants to raise the limit to pay RM 1,800 rent
@@ -282,6 +288,8 @@ personas:
         text: Pending for more than 30 minutes, so the agent checks it. The money arrives or returns to the wallet within 1 working day.
         source: Sutera Pay policy KB-SP-03
         insert: I am checking the transfer status now. The money either arrives at your friend's account or returns to your wallet within 1 working day.
+    # More Chat Actions in Live: Agent Types a Technical Reply (Demo). Covers the next step, but uses glossary terms so the Articulator AI flags it.
+    technicalDraft: "Your RM 300 DuitNow credit transfer is waiting for settlement at the receiving bank, so the debit shows as pending on your ledger. I am checking the status now. It either settles or posts back to your wallet within 1 working day."
     handoverSummary: |-
       Path: Language › Transfers › DuitNow pending › Agent
       Summary: RM 300 DuitNow transfer pending for 40 minutes
@@ -336,6 +344,8 @@ personas:
         text: A wallet works on one device at a time. A new phone needs eKYC again, and transfers are held for 24 hours.
         source: Sutera Pay policy KB-SP-11
         insert: A wallet works on one device at a time, so the new phone needs eKYC again, with a photo of your MyKad and a selfie. After the change, transfers are held for 24 hours.
+    # More Chat Actions in Live: Agent Types a Technical Reply (Demo). Covers the next step, but uses glossary terms so the Articulator AI flags it.
+    technicalDraft: "Your device binding is still set to the old handset, so the new phone fails the binding check at login. You need eKYC again with your MyKad and a liveness check to bind the new phone, and outgoing transfers are held for 24 hours after the change."
     handoverSummary: |-
       Path: Language › Account › Login problems › Agent
       Summary: New phone and the app says the wallet is on another device
@@ -390,6 +400,8 @@ personas:
         text: First late fee in 12 months and the account is in good standing, so one goodwill waiver can be granted. Record the reason.
         source: Sutera Pay policy KB-SP-07
         insert: Your account is in good standing and this is your first late fee in 12 months, so the RM 10 fee qualifies for a goodwill waiver. I am recording the reason.
+    # More Chat Actions in Live: Agent Types a Technical Reply (Demo). Covers the next step, but uses glossary terms so the Articulator AI flags it.
+    technicalDraft: "The RM 10 late fee posted to your PayLater ledger when the instalment missed settlement on the 5th. Your account is in good standing and this is the first fee in 12 months, so it meets the goodwill waiver rule, and I am recording the reason."
     handoverSummary: |-
       Path: Language › PayLater › Fees › Agent
       Summary: First PayLater late fee of RM 10 in 12 months, asks for a waiver
@@ -444,6 +456,8 @@ personas:
         text: First waiver request in 12 months, good standing, and the RM 2.50 fee is inside the RM 10 reload fee limit. Record the reason.
         source: Sutera Pay policy KB-SP-07
         insert: Your account is in good standing and this is your first waiver request in 12 months, so the RM 2.50 reload fee qualifies for a goodwill waiver. I am recording the reason.
+    # More Chat Actions in Live: Agent Types a Technical Reply (Demo). Covers the next step, but uses glossary terms so the Articulator AI flags it.
+    technicalDraft: "The RM 2.50 is the 1% credit card fee the acquirer applies to card reloads, posted to your ledger with the RM 250 reload. Your account is in good standing and this is your first request in 12 months, so it meets the goodwill waiver rule."
     handoverSummary: |-
       Path: Language › Reload › Fees › Agent
       Summary: RM 2.50 credit card reload fee, asks for a waiver
@@ -498,6 +512,8 @@ personas:
         text: A late fee was already waived 4 months ago. A second waiver in 12 months needs supervisor approval.
         source: Sutera Pay policy KB-SP-07
         insert: A goodwill waiver can be granted once in 12 months, and one was already waived 4 months ago, so this request needs supervisor approval. I will ask a supervisor to review it.
+    # More Chat Actions in Live: Agent Types a Technical Reply (Demo). Covers the next step, but uses glossary terms so the Articulator AI flags it.
+    technicalDraft: "The RM 10 late fee posted to your PayLater ledger after the instalment missed settlement. A goodwill waiver was already used 4 months ago, so a second one inside 12 months needs supervisor approval before I can change the fee."
     handoverSummary: |-
       Path: Language › PayLater › Fees › Agent
       Summary: Second late fee waiver request in 4 months
@@ -566,6 +582,8 @@ personas:
         text: Freeze the wallet. Call 997, the National Scam Response Centre, and make a police report.
         source: Sutera Pay policy KB-SP-05
         insert: I am freezing your wallet now. Please call 997, the National Scam Response Centre, as soon as you can, and make a police report.
+    # More Chat Actions in Live: Agent Types a Technical Reply (Demo). Covers the next step, but uses glossary terms so the Articulator AI flags it.
+    technicalDraft: "The RM 1,200 DuitNow transfer has reached settlement at what looks like a mule account, so I am freezing your wallet and flagging the receiving account. Please call 997, the National Scam Response Centre, as soon as you can, and make a police report."
     handoverSummary: |-
       Path: Language › Payments › Report a scam › Agent
       Summary: Transferred RM 1,200 to a so-called parcel agent after a phone call

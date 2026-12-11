@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { z } from "zod";
-import { ArticulatorFile, ScenarioArticulator, articulatorIssues } from "./articulator.js";
+import { ArticulatorFile, ScenarioArticulator, articulatorIssues, findAll } from "./articulator.js";
 import { ArticulateFile, articulateIssues, scriptedAgentTexts } from "./articulate.js";
 import { NextStepFile, AuditTrailFile, StepNextStep, nextStepMissing } from "./nextStep.js";
 import { detectException, isGreetingOnly, nameWords, wouldMerge, type ExceptionRule, type ReplyLists } from "./replyRules.js";
@@ -440,6 +440,8 @@ export function loadScenarios() {
   const live = LiveFile.parse(read("live-ewallet.yaml"));
   const kb = KbFile.parse(read("kb-sutera-pay.yaml"));
   const liveProblems = liveIssues(live, kb);
+  // Agent Types a Technical Reply (Demo) in Live: each persona's draft must read as Hard to Follow for an everyday reader (enough glossary terms).
+  for (const p of live.personas) if (findAll(p.technicalDraft, articulator.glossary.map((g) => g.term)).length < articulator.fit.hardAt) liveProblems.push(`live-ewallet.yaml: persona ${p.id} technicalDraft needs at least ${articulator.fit.hardAt} articulator.yaml glossary terms`);
   if (liveProblems.length) throw new Error(`Live mode data: ${liveProblems.join(" | ")}`);
   const articulate = ArticulateFile.parse(read("articulate.yaml"));
   const articulateProblems = articulateIssues(articulate, articulator, [...scriptedAgentTexts(chats), ...kb.articles.map((a) => ({ where: `kb ${a.id} agentAnswer`, text: a.agentAnswer }))]);
