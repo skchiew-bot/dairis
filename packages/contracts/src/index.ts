@@ -1987,3 +1987,102 @@ export type AuditTrailRow = z.infer<typeof AuditTrailRow>;
 /** GET /v1/chats/{id}/audit: newest first, at most 60 rows. Reading it writes no audit row. */
 export const ChatAuditTrail = z.object({ chatId: z.string(), rows: z.array(AuditTrailRow).max(60) });
 export type ChatAuditTrail = z.infer<typeof ChatAuditTrail>;
+
+// ---------- Live Quality and ROI ----------
+// docs/live-ewallet.md "Quality and ROI". A Live (ewallet) session gets the same routes with measured figures only:
+// Live ai_usage, Live evaluations and Live reviews. No metrics.yaml figure appears. The Simulator's responses are unchanged.
+
+/** Marks a response as measured from Live rows. empty is true while no Live row stands behind the figures; emptyText then says so. */
+export const MeasuredBasis = z.object({
+  world: z.literal("ewallet"),
+  basis: z.literal("measured"),
+  /** "Measured · Live · December 2026" */
+  label: z.string(),
+  empty: z.boolean(),
+  emptyText: z.string().nullable(),
+});
+export type MeasuredBasis = z.infer<typeof MeasuredBasis>;
+
+export const LiveHeadlineCard = z.object({
+  key: z.enum(["live_evaluations", "human_review", "ai_spend", "ai_calls"]),
+  label: z.string(),
+  value: z.string(),
+  note: z.string(),
+  /** True for the one Daythree red accent on the screen. */
+  accent: z.boolean(),
+});
+export type LiveHeadlineCard = z.infer<typeof LiveHeadlineCard>;
+
+/** GET /v1/metrics/coverage in Live. inScope is the Live survey replies of the month; evaluated the Live evaluations made from them. */
+export const LiveCoverageMetrics = z.object({
+  month: Month,
+  monthLabel: z.string(),
+  measured: MeasuredBasis,
+  inScope: z.number().int().nonnegative(),
+  evaluated: z.number().int().nonnegative(),
+  coverage: Confidence,
+  heads: z.array(LiveHeadlineCard).length(4),
+  disclosure: z.string(),
+});
+export type LiveCoverageMetrics = z.infer<typeof LiveCoverageMetrics>;
+/** What GET /v1/metrics/coverage returns: the Live shape for a Live session, the Simulator shape otherwise. */
+export const QualityCoverage = z.union([LiveCoverageMetrics, CoverageMetrics]);
+export type QualityCoverage = z.infer<typeof QualityCoverage>;
+
+/** One measured cost line. cost is formatted for display ("0.0123"); costRm is the number. */
+export const LiveSpendLine = z.object({
+  key: z.string(),
+  item: z.string(),
+  calls: z.number().int().nonnegative(),
+  volume: z.string(),
+  costRm: z.number().nonnegative(),
+  cost: z.string(),
+});
+export type LiveSpendLine = z.infer<typeof LiveSpendLine>;
+
+/** GET /v1/metrics/spend in Live: Live ai_usage only. There is no business case: it rests on simulated QA staffing, so it is not shown. */
+export const LiveSpendMetrics = z.object({
+  month: Month,
+  measured: MeasuredBasis,
+  /** Input tokens and output tokens. */
+  lines: z.array(LiveSpendLine),
+  /** One line per AI task (survey reply, evaluate, emotion, ...), most expensive first. */
+  byTask: z.array(LiveSpendLine),
+  /** Provider and model actually used, e.g. mock / mock-airis-1. */
+  models: z.array(z.object({ provider: z.string(), model: z.string(), calls: z.number().int().nonnegative(), costRm: z.number().nonnegative() })),
+  totalAiCostRm: z.number().nonnegative(),
+  evaluations: z.number().int().nonnegative(),
+  /** AI cost of the Live evaluations divided by their count; null with none. */
+  costPerEvaluationRm: z.number().nonnegative().nullable(),
+  aiUsage: z.object({ rows: z.number().int().nonnegative(), evaluations: z.number().int().nonnegative(), tokensIn: z.number().int().nonnegative(), tokensOut: z.number().int().nonnegative(), transcriptionMin: z.number().nonnegative(), costRm: z.number().nonnegative() }),
+  totalRow: z.object({ label: z.string(), volume: z.string(), cost: z.string() }),
+  footnote: z.string(),
+});
+export type LiveSpendMetrics = z.infer<typeof LiveSpendMetrics>;
+export const QualitySpend = z.union([LiveSpendMetrics, SpendMetrics]);
+export type QualitySpend = z.infer<typeof QualitySpend>;
+
+/** GET /v1/metrics/routing in Live: the routes of the Live evaluations. The distillation comparison is simulated, so it is not part of it. */
+export const LiveRoutingMetrics = z.object({
+  month: Month,
+  measured: MeasuredBasis,
+  total: z.number().int().nonnegative(),
+  threshold: Confidence,
+  routes: z.array(RouteCount).length(3),
+  footnote: z.string(),
+});
+export type LiveRoutingMetrics = z.infer<typeof LiveRoutingMetrics>;
+export const QualityRouting = z.union([LiveRoutingMetrics, RoutingMetrics]);
+export type QualityRouting = z.infer<typeof QualityRouting>;
+
+/** GET /v1/metrics/improvements in Live: none are measured yet, so the list is empty and the screen hides the panel. */
+export const LiveImprovementsMetrics = ImprovementsMetrics.extend({ measured: MeasuredBasis });
+export type LiveImprovementsMetrics = z.infer<typeof LiveImprovementsMetrics>;
+export const QualityImprovements = z.union([LiveImprovementsMetrics, ImprovementsMetrics]);
+export type QualityImprovements = z.infer<typeof QualityImprovements>;
+
+/** GET /v1/reviews in Live: the Live evaluations routed to a human reviewer, with calibration counted from Live reviews only. */
+export const LiveReviewQueue = ReviewQueue.extend({ measured: MeasuredBasis });
+export type LiveReviewQueue = z.infer<typeof LiveReviewQueue>;
+export const QualityReviewQueue = z.union([LiveReviewQueue, ReviewQueue]);
+export type QualityReviewQueue = z.infer<typeof QualityReviewQueue>;

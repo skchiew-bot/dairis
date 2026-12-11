@@ -13,16 +13,17 @@ import { BAR_COLOUR, CARD_STYLE, pillTone } from "../shared/tone";
 import type { Loadable } from "../shared/load";
 import { QUALITY_COPY as C } from "./copy";
 import { WhatsAppCost } from "./WhatsAppCost";
-import { QA_MAX, QA_MIN, QA_STEP, inQaRange, useQuality } from "./useQuality";
+import { QA_MAX, QA_MIN, QA_STEP, inQaRange, measuredOf, useQuality } from "./useQuality";
 
 export function Quality() {
   const session = useSession();
   useEffect(() => { if (!session) navigate("/"); }, [session]);
   if (!session) return null;
-  return <Screen agentId={session.agentId} token={session.token} />;
+  return <Screen agentId={session.agentId} token={session.token} live={session.world === "ewallet"} />;
 }
 
-function Screen({ agentId, token }: { agentId: string; token: string }) {
+/** live: a Live (Sutera Pay) session. The API serves it measured figures only; tabs resting on simulated data are hidden. */
+function Screen({ agentId, token, live }: { agentId: string; token: string; live: boolean }) {
   const [tab, setTab] = useState("roi");
   const q = useQuality(tab);
   const stream = useEventStream(token, agentId, q.onEvent);
@@ -39,13 +40,13 @@ function Screen({ agentId, token }: { agentId: string; token: string }) {
             <div className="q-heads">
               {cov.heads.map((h) => <Tile key={h.key} label={h.label} value={h.value} note={h.note} accent={h.accent} valueSize={24} />)}
             </div>
-            <span className="caption" style={{ fontSize: 12 }}>{cov.disclosure}</span>
+            <span className="caption" style={{ fontSize: 12 }}>{measuredOf(cov)?.emptyText ?? cov.disclosure}</span>
           </section>
         ) : q.coverage.state !== "loading" && <Unavailable what="Coverage figures" unavailable={q.coverage.state === "unavailable"} error={q.coverage.error} />}
-        <div className="q-tabs"><Tabs label="Views" tabs={[...C.tabs]} value={tab} onChange={setTab} /></div>
-        {tab === "roi" && <Roi q={q} />}
-        {tab === "voice" && <Voice voice={q.voice} />}
-        {tab === "cal" && <Calibration q={q} />}
+        <div className="q-tabs"><Tabs label="Views" tabs={live ? C.tabs.filter((t) => !(C.liveHiddenTabs as readonly string[]).includes(t.id)) : [...C.tabs]} value={tab} onChange={setTab} /></div>
+        {tab === "roi" && <Roi q={q} live={live} />}
+        {tab === "voice" && !live && <Voice voice={q.voice} />}
+        {tab === "cal" && <Calibration q={q} live={live} />}
         {tab === "wa" && <WhatsAppCost active />}
       </div>
       <ApiBarConnected stream={stream} />
@@ -58,26 +59,45 @@ const gate = <T,>(l: Loadable<T>, what: string) =>
   l.state === "ready" || l.data ? null : l.state === "loading" || l.state === "idle" ? <span className="caption">Loading…</span> : <Unavailable what={what} unavailable={l.state === "unavailable"} error={l.error} />;
 const money = (n: number) => n.toLocaleString("en-MY", { maximumFractionDigits: 0 });
 
-function Roi({ q }: { q: Q }) {
+/** A measured (Live) response with no Live rows behind it yet: say so plainly. */
+const EmptyNote = ({ d }: { d: object | null }) => {
+  const m = measuredOf(d);
+  return m?.empty && m.emptyText ? <span className="caption" role="status">{m.emptyText}</span> : null;
+};
+
+function Roi({ q, live }: { q: Q; live: boolean }) {
   const sp = q.spend.data;
   const rt = q.routing.data;
   const im = q.improvements.data;
+  const liveSp = sp && "measured" in sp ? sp : null;
+  const simSp = sp && !("measured" in sp) ? sp : null;
   return (
     <div className="q-grid">
       <section className="q-panel">
-        <h2>{C.spendHeading}</h2>
+        <h2>{live ? C.liveSpendHeading : C.spendHeading}</h2>
         {gate(q.spend, "Spend figures")}
-        {sp && (
+        <EmptyNote d={sp} />
+        {liveSp && (
           <table className="q-tbl">
-            <thead><tr><th>{C.spendHead[0]}</th><th className="q-num">{C.spendHead[1]}</th><th className="q-num">{C.spendHead[2]}</th></tr></thead>
+            <thead><tr><th>{C.liveSpendHead[0]}</th><th className="q-num">{C.liveSpendHead[1]}</th><th className="q-num">{C.liveSpendHead[2]}</th></tr></thead>
             <tbody>
-              {sp.lines.map((l) => <tr key={l.key}><td>{l.item}</td><td className="q-num">{l.volume}</td><td className="q-num">{money(l.costRm)}</td></tr>)}
-              <tr><td><strong>{sp.totalRow.label}</strong></td><td className="q-num">{sp.totalRow.volume}</td><td className="q-num"><strong>{sp.totalRow.cost}</strong></td></tr>
+              {liveSp.lines.map((l) => <tr key={l.key}><td>{l.item}</td><td className="q-num">{l.volume}</td><td className="q-num">{l.cost}</td></tr>)}
+              <tr><td><strong>{liveSp.totalRow.label}</strong></td><td className="q-num">{liveSp.totalRow.volume}</td><td className="q-num"><strong>{liveSp.totalRow.cost}</strong></td></tr>
             </tbody>
           </table>
         )}
-        <h3>{C.routedHeading}</h3>
+        {simSp && (
+          <table className="q-tbl">
+            <thead><tr><th>{C.spendHead[0]}</th><th className="q-num">{C.spendHead[1]}</th><th className="q-num">{C.spendHead[2]}</th></tr></thead>
+            <tbody>
+              {simSp.lines.map((l) => <tr key={l.key}><td>{l.item}</td><td className="q-num">{l.volume}</td><td className="q-num">{money(l.costRm)}</td></tr>)}
+              <tr><td><strong>{simSp.totalRow.label}</strong></td><td className="q-num">{simSp.totalRow.volume}</td><td className="q-num"><strong>{simSp.totalRow.cost}</strong></td></tr>
+            </tbody>
+          </table>
+        )}
+        <h3>{live ? C.liveRoutedHeading : C.routedHeading}</h3>
         {gate(q.routing, "Routing counts")}
+        <EmptyNote d={rt} />
         {rt && rt.routes.map((r) => (
           <div key={r.route} title={r.tooltip} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             <span style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 14 }}><span>{r.label}</span><span style={{ fontVariantNumeric: "tabular-nums", color: "var(--ink-muted)" }}>{r.valueLabel}</span></span>
@@ -89,21 +109,38 @@ function Roi({ q }: { q: Q }) {
         {rt && <span className="caption" style={{ fontSize: 12 }}>{rt.footnote}</span>}
       </section>
 
-      <section className="q-panel">
+      {live && (
+        <section className="q-panel">
+          <h2>{C.liveTaskHeading}</h2>
+          <span style={{ fontSize: 14, color: "var(--ink-muted)" }}>{C.liveTaskCaption}</span>
+          {gate(q.spend, "Spend by task")}
+          {liveSp && liveSp.byTask.length > 0 && (
+            <table className="q-tbl">
+              <thead><tr><th>{C.liveTaskHead[0]}</th><th className="q-num">{C.liveTaskHead[1]}</th><th className="q-num">{C.liveTaskHead[2]}</th></tr></thead>
+              <tbody>{liveSp.byTask.map((l) => <tr key={l.key}><td>{l.item}</td><td className="q-num">{l.calls}</td><td className="q-num">{l.cost}</td></tr>)}</tbody>
+            </table>
+          )}
+          {liveSp && liveSp.costPerEvaluationRm !== null && <span style={{ fontSize: 14 }}>{C.liveCostPerEvaluation}: <strong>RM {liveSp.costPerEvaluationRm.toFixed(4)}</strong></span>}
+          {liveSp && liveSp.models.length > 0 && <span className="caption" style={{ fontSize: 12 }}>{C.liveModels} {liveSp.models.map((m) => `${m.provider} · ${m.model} (${m.calls})`).join(", ")}</span>}
+          {liveSp && <span className="caption" style={{ fontSize: 12 }}>{liveSp.footnote}</span>}
+        </section>
+      )}
+
+      {!live && <section className="q-panel">
         <h2>{C.caseHeading}</h2>
         <span style={{ fontSize: 14, color: "var(--ink-muted)" }}>{C.caseCaption}</span>
         <QaStepper value={q.qa} onChange={q.setQa} busy={q.recalculating} />
         {gate(q.spend, "Business case")}
-        {sp && (
+        {simSp && (
           <table className="q-tbl" aria-busy={q.recalculating}>
             <thead><tr><th>{C.caseHead[0]}</th><th className="q-num">{C.caseHead[1]}</th><th className="q-num">{C.caseHead[2]}</th></tr></thead>
             <tbody style={{ opacity: q.recalculating ? 0.55 : 1 }}>
-              {sp.table.map((r) => <tr key={r.key}><td>{r.measure}</td><td className="q-num">{r.manual}</td><td className="q-num">{r.withAiris}</td></tr>)}
+              {simSp.table.map((r) => <tr key={r.key}><td>{r.measure}</td><td className="q-num">{r.manual}</td><td className="q-num">{r.withAiris}</td></tr>)}
             </tbody>
           </table>
         )}
-        {sp && <span className="caption" style={{ fontSize: 12 }}>{sp.footnote}</span>}
-      </section>
+        {simSp && <span className="caption" style={{ fontSize: 12 }}>{simSp.footnote}</span>}
+      </section>}
 
       <section className="q-panel full" aria-label={C.articulatorHeading}>
         <h2>{C.articulatorHeading}</h2>
@@ -116,7 +153,7 @@ function Roi({ q }: { q: Q }) {
         )}
       </section>
 
-      <section className="q-panel full">
+      {!live && <section className="q-panel full">
         <h2>{C.improvementsHeading}</h2>
         {gate(q.improvements, "Improvements")}
         {im && (
@@ -132,7 +169,7 @@ function Roi({ q }: { q: Q }) {
           </div>
         )}
         {im && <span className="caption" style={{ fontSize: 12 }}>{im.footnote}</span>}
-      </section>
+      </section>}
     </div>
   );
 }
@@ -230,9 +267,9 @@ const FOLLOW_UP: Record<ReviewFollowUp["kind"], string> = {
 };
 const followUpDetail = (f: ReviewFollowUp) => (f.kind === "coaching_item" ? f.agentName : f.kind === "rubric_proposal" ? f.rubric : "");
 
-function Calibration({ q }: { q: Q }) {
+function Calibration({ q, live }: { q: Q; live: boolean }) {
   const cal: CalibrationSummary | null = q.calibration;
-  const rt = q.routing.data;
+  const rt = q.routing.data && !("measured" in q.routing.data) ? q.routing.data : null;
   return (
     <div className="q-grid" style={{ gridTemplateColumns: "minmax(0, 1.4fr) minmax(0, 1fr)" }}>
       <div className="full q-heads" aria-label="Calibration">
@@ -240,24 +277,25 @@ function Calibration({ q }: { q: Q }) {
       </div>
       <section className="q-panel">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <h2>{C.queueHeading}</h2>
+          <h2>{live ? C.liveQueueHeading : C.queueHeading}</h2>
           {q.queue.state === "ready" && <StatusPill tone={q.pendingCount > 0 ? "watch" : "ok"}>{q.pendingCount} Pending</StatusPill>}
         </div>
-        <span className="caption">{C.queueCaption}</span>
+        <span className="caption">{live ? C.liveQueueCaption : C.queueCaption}</span>
         {gate(q.queue, "The review queue")}
+        <EmptyNote d={q.queue.data} />
         {q.reviewNote && <div role="alert" style={{ background: "var(--status-alert-bg)", color: "var(--status-alert-ink)", borderRadius: 8, padding: "6px 10px", fontSize: 14 }}>{q.reviewNote}</div>}
         {q.cards.map((r) => <ReviewCard key={r.id} r={r} busy={q.busyReview === r.id} onReview={q.review} />)}
       </section>
       <section className="q-panel">
-        <h2>{C.distilHeading}</h2>
-        {gate(q.routing, "The model comparison")}
-        {rt && (
+        {!live && <h2>{C.distilHeading}</h2>}
+        {!live && gate(q.routing, "The model comparison")}
+        {!live && rt && (
           <table className="q-tbl">
             <thead><tr><th>{C.distilHead}</th><th className="q-num">{C.distilledCol}</th><th className="q-num">{C.referenceCol}</th></tr></thead>
             <tbody>{rt.distillationTable.map((r) => <tr key={r.measure}><td>{r.measure}</td><td className="q-num">{r.distilled}</td><td className="q-num">{r.reference}</td></tr>)}</tbody>
           </table>
         )}
-        <h3>{C.changesHeading}</h3>
+        {live ? <h2>{C.liveChangesHeading}</h2> : <h3>{C.changesHeading}</h3>}
         {cal?.changes.map((c) => (
           <div key={c.key} className="q-change" style={{ borderLeftColor: BAR_COLOUR[c.tone] }}><strong style={{ fontWeight: 600 }}>{c.label}:</strong> {c.text}</div>
         ))}

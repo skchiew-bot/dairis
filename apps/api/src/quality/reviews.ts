@@ -1,17 +1,23 @@
 import { asc, eq, like, not, sql } from "drizzle-orm";
 import { HISTORICAL_REVIEW_PREFIX, schema } from "@dairis/db";
-import { CalibrationSummary, ReviewQueue, ReviewQueueItem, type ReviewSubmission } from "@dairis/contracts";
+import { CalibrationSummary, LiveReviewQueue, ReviewQueue, ReviewQueueItem, type ReviewSubmission, type World } from "@dairis/contracts";
 import type { z } from "zod";
 import { writeAudit } from "../audit/index.js";
 import { HttpError, type AppContext } from "../context.js";
 import { evaluationView, mustEvaluation, reviewOf, worldOfEvaluation } from "./evaluations.js";
 import { fmt, round } from "./format.js";
+import { liveMonth, measuredBasis, monthOf } from "./live.js";
 
 type EvalRow = typeof schema.evaluations.$inferSelect;
 type FollowKind = "coaching" | "rubric_proposal" | "calibration_case" | "knowledge_update";
 
-/** Reviews made through the API; the seeded ones (RV-H-...) are already in the metrics.yaml baseline. */
-const liveReviews = (ctx: AppContext) => ctx.db.select().from(schema.reviews).where(not(like(schema.reviews.id, `${HISTORICAL_REVIEW_PREFIX}%`))).all();
+/** The world of a review: its evaluation's. */
+const worldOfReview = (ctx: AppContext, evaluationId: string): World => {
+  const row = ctx.db.select({ surveyId: schema.evaluations.surveyId, chatId: schema.evaluations.chatId }).from(schema.evaluations).where(eq(schema.evaluations.id, evaluationId)).get();
+  return row ? worldOfEvaluation(ctx, row) : "telco";
+};
+/** Reviews made through the API in one world; the seeded ones (RV-H-...) are already in the metrics.yaml baseline. */
+const liveReviews = (ctx: AppContext, world: World = "telco") => ctx.db.select().from(schema.reviews).where(not(like(schema.reviews.id, `${HISTORICAL_REVIEW_PREFIX}%`))).all().filter((r) => worldOfReview(ctx, r.evaluationId) === world);
 const queueEntry = (ctx: AppContext, id: string) => ctx.scenarios.quality.reviewQueue.find((q) => q.id === id);
 
 /** Which follow-up an override creates, from the scenario's next-step text. */
@@ -102,23 +108,66 @@ export function calibrationSummary(ctx: AppContext): z.infer<typeof CalibrationS
   });
 }
 
-/** The QA review queue is the Simulator's: a Live evaluation never joins it. */
-const humanRows = (ctx: AppContext) => ctx.db.select().from(schema.evaluations).where(eq(schema.evaluations.route, "human_reviewer")).orderBy(asc(sql`rowid`)).all().filter((r) => worldOfEvaluation(ctx, r) === "telco");
-const pendingReviews = (ctx: AppContext) => humanRows(ctx).filter((r) => !reviewOf(ctx, r.id));
+/** Each world has its own review queue: a Live evaluation never joins the Simulator's, and the other way round. */
+const humanRows = (ctx: AppContext, world: World = "telco") => ctx.db.select().from(schema.evaluations).where(eq(schema.evaluations.route, "human_reviewer")).orderBy(asc(sql`rowid`)).all().filter((r) => worldOfEvaluation(ctx, r) === world);
+const pendingReviews = (ctx: AppContext, world: World = "telco") => humanRows(ctx, world).filter((r) => !reviewOf(ctx, r.id));
+
+/** The Calibration tab in Live: counted from Live reviews of the month only, with no metrics.yaml baseline. */
+export function liveCalibrationSummary(ctx: AppContext, month?: string): z.infer<typeof CalibrationSummary> {
+  const m = liveMonth(month);
+  const live = liveReviews(ctx, "ewallet").filter((r) => monthOf(r.at) === m);
+  const follow = ctx.db.select().from(schema.reviewFollowups).all().filter((f) => live.some((r) => r.id === f.reviewId));
+  const count = (k: FollowKind) => follow.filter((f) => f.kind === k).length;
+  const reviewedCases = live.length;
+  const overrides = live.filter((r) => r.outcome === "overridden").length;
+  const coachingItems = count("coaching");
+  const rubricChangesProposed = count("rubric_proposal");
+  const knowledgeArticlesUpdated = count("knowledge_update");
+  const agreement = reviewedCases ? round((reviewedCases - overrides) / reviewedCases, 3) : 0;
+  return CalibrationSummary.parse({
+    month: m,
+    reviewedCases,
+    overrides,
+    coachingItems,
+    rubricChangesProposed,
+    rubricChangesApproved: 0,
+    knowledgeArticlesUpdated,
+    reviewerAgreement: agreement,
+    pendingReviews: pendingReviews(ctx, "ewallet").length,
+    tiles: [
+      { key: "reviewed_cases", label: "Human-Reviewed Cases", value: fmt(reviewedCases), note: "Live evaluations reviewed this month" },
+      { key: "reviewer_agreement", label: "Reviewer Agreement", value: reviewedCases ? `${(agreement * 100).toFixed(1)}%` : "—", note: reviewedCases ? "Findings upheld out of all reviewed" : "No Live review yet" },
+      { key: "overrides", label: "Overrides", value: fmt(overrides), note: "Each one becomes a calibration case" },
+      { key: "coaching_items", label: "Coaching Items Created", value: fmt(coachingItems), note: "From upheld Live findings" },
+    ],
+    changes: [
+      { key: "rubric", label: "Rubric", text: `${rubricChangesProposed} changes proposed from Live reviews.`, tone: "purple" },
+      { key: "knowledge", label: "Approved knowledge", text: `${knowledgeArticlesUpdated} updates proposed from overridden Live findings.`, tone: "purple" },
+      { key: "coaching", label: "Coaching", text: `${coachingItems} coaching items from upheld Live findings.`, tone: "green" },
+    ],
+  });
+}
 
 /** GET /v1/reviews?status=. Historical reviews (before the demo) are not cards; they sit in the baseline counts. */
-export function reviewQueue(ctx: AppContext, status: "pending" | "completed" | "all"): z.infer<typeof ReviewQueue> {
-  const rows = humanRows(ctx).filter((r) => {
+export function reviewQueue(ctx: AppContext, status: "pending" | "completed" | "all", world: World = "telco"): z.infer<typeof ReviewQueue> | z.infer<typeof LiveReviewQueue> {
+  const rows = humanRows(ctx, world).filter((r) => {
     const rv = reviewOf(ctx, r.id);
     if (rv?.id.startsWith(HISTORICAL_REVIEW_PREFIX)) return false;
     return status === "all" || (status === "pending" ? !rv : !!rv);
   });
+  if (world === "ewallet") {
+    const calibration = liveCalibrationSummary(ctx);
+    const none = humanRows(ctx, world).length === 0;
+    return LiveReviewQueue.parse({ pendingCount: pendingReviews(ctx, world).length, reviews: rows.map((r) => queueItem(ctx, r)), calibration, measured: measuredBasis(calibration.month, none ? "No Live evaluation has been sent to a human reviewer yet." : null) });
+  }
   return ReviewQueue.parse({ pendingCount: pendingReviews(ctx).length, reviews: rows.map((r) => queueItem(ctx, r)), calibration: calibrationSummary(ctx) });
 }
 
 /** POST /v1/reviews/{id}: uphold or override. Writes reviews, review_followups and audit; returns the updated counts. */
-export function submitReview(ctx: AppContext, evaluationId: string, body: ReviewSubmission, reviewer: string) {
+export function submitReview(ctx: AppContext, evaluationId: string, body: ReviewSubmission, reviewer: string, world: World = "telco") {
   const row = mustEvaluation(ctx, evaluationId);
+  // An evaluation of the other world is 404, as on GET /v1/evaluations/{id}.
+  if (worldOfEvaluation(ctx, row) !== world) throw new HttpError(404, `Evaluation ${evaluationId} not found`);
   if (row.route !== "human_reviewer") throw new HttpError(409, `Evaluation ${evaluationId} was not sent to a human reviewer`);
   if (reviewOf(ctx, evaluationId)) throw new HttpError(409, `Evaluation ${evaluationId} has already been reviewed`);
   const q = queueEntry(ctx, evaluationId);
@@ -138,11 +187,11 @@ export function submitReview(ctx: AppContext, evaluationId: string, body: Review
   const followUpId = `fu-${evaluationId}`;
   ctx.db.insert(schema.reviewFollowups).values({ id: followUpId, evaluationId, reviewId, kind, text, at: now }).run();
 
-  const auditId = writeAudit(ctx.db, { actor: reviewer, action: upheld ? "review.upheld" : "review.overridden", target: evaluationId, payload: { evaluationId, reviewId, outcome: body.outcome, ...(reason ? { reason } : {}) } });
+  const auditId = writeAudit(ctx.db, { actor: reviewer, action: upheld ? "review.upheld" : "review.overridden", target: evaluationId, payload: { evaluationId, reviewId, outcome: body.outcome, ...(reason ? { reason } : {}), ...(world === "ewallet" ? { world } : {}) } });
   const followAction = { coaching: "coaching.created", rubric_proposal: "rubric.change_proposed", calibration_case: "calibration.case_logged", knowledge_update: "knowledge.update_proposed" }[kind];
   writeAudit(ctx.db, { actor: reviewer, action: followAction, target: evaluationId, payload: { evaluationId, reviewId, followUpId, agent: row.agentName, text } });
   ctx.bus.publish({ type: "review.completed", reviewId: evaluationId, outcome: body.outcome });
 
   const item = queueItem(ctx, row);
-  return { ...item.result!, item, calibration: calibrationSummary(ctx), pendingCount: pendingReviews(ctx).length, auditId };
+  return { ...item.result!, item, calibration: world === "ewallet" ? liveCalibrationSummary(ctx) : calibrationSummary(ctx), pendingCount: pendingReviews(ctx, world).length, auditId };
 }

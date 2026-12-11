@@ -3,7 +3,7 @@ import type { ReviewQueueItem } from "@dairis/contracts";
 import { titleCase, sentenceCase } from "../../ui";
 import { QUALITY_COPY } from "./copy";
 import { SURVEY_COPY } from "../survey/copy";
-import { inQaRange, mergeQueue } from "./useQuality";
+import { inQaRange, measuredOf, mergeQueue } from "./useQuality";
 
 const headings = (o: unknown): string[] => (typeof o === "string" ? [o] : Array.isArray(o) ? o.flatMap(headings) : o && typeof o === "object" ? Object.values(o).flatMap(headings) : []);
 
@@ -21,6 +21,23 @@ describe("screen copy", () => {
       expect(sentenceCase(t)).toBe(t);
       expect(t).not.toBe(t.toLowerCase());
     }
+  });
+});
+
+describe("Live copy", () => {
+  it("keeps the Live headings and table headers in Title Case and the captions in sentence case", () => {
+    const { liveSpendHeading, liveSpendHead, liveTaskHeading, liveTaskHead, liveRoutedHeading, liveQueueHeading, liveChangesHeading } = QUALITY_COPY;
+    for (const t of headings([liveSpendHeading, liveSpendHead, liveTaskHeading, liveTaskHead, liveRoutedHeading, liveQueueHeading, liveChangesHeading])) expect(titleCase(t)).toBe(t);
+    for (const t of headings([QUALITY_COPY.liveTaskCaption, QUALITY_COPY.liveQueueCaption, QUALITY_COPY.liveCostPerEvaluation])) expect(sentenceCase(t)).toBe(t);
+  });
+  it("hides only the post-call voice tab in Live", () => {
+    expect(QUALITY_COPY.tabs.filter((t) => !(QUALITY_COPY.liveHiddenTabs as readonly string[]).includes(t.id)).map((t) => t.id)).toEqual(["roi", "cal", "wa"]);
+  });
+  it("reads the measured marker only from Live responses", () => {
+    const measured = { world: "ewallet" as const, basis: "measured" as const, label: "Measured · Live · December 2026", empty: true, emptyText: "None yet." };
+    expect(measuredOf({ month: "2026-12", measured })).toEqual(measured);
+    expect(measuredOf({ month: "2026-11" })).toBeNull();
+    expect(measuredOf(null)).toBeNull();
   });
 });
 

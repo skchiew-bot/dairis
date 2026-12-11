@@ -42,4 +42,17 @@ export const QUALITY_COPY = {
   changesHeading: "What Reviews Changed This Month",
   distilledCol: "Distilled",
   referenceCol: "Reference",
+  // Live (Sutera Pay): measured figures only. Panels resting on simulated data are hidden.
+  liveHiddenTabs: ["voice"],
+  liveSpendHeading: "AI Spend This Month (Measured)",
+  liveSpendHead: ["Cost Item", "Tokens", "Cost (RM)"],
+  liveTaskHeading: "Measured Spend by AI Task",
+  liveTaskCaption: "Every Live AI call this month, grouped by task. Measured from AI usage, not simulated.",
+  liveTaskHead: ["AI Task", "Calls", "Cost (RM)"],
+  liveCostPerEvaluation: "AI cost per Live evaluation",
+  liveModels: "Measured on",
+  liveRoutedHeading: "How Live Evaluations Were Routed",
+  liveQueueHeading: "Live Human Review Queue",
+  liveQueueCaption: "Live evaluations that stayed below the confidence threshold after the reference model. The reviewer upholds or overrides; every outcome is audited and counted below.",
+  liveChangesHeading: "What Live Reviews Changed This Month",
 } as const;
