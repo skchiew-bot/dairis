@@ -27,6 +27,7 @@
 | After 8 | Live gaps | Done: Case Check, No Next Step, Live tests and `pnpm live:smoke`. See `docs/live-ewallet.md` |
 | After 8 | Hosted deploy on Dokploy | Done: one container behind a Cloudflare Tunnel. See `docs/DEPLOY.md` |
 | After 8 | Caira surveys for Live | Done: Close Chat in Live once the next step is given; a resolved Live chat gets a Sutera Pay survey by email from its own survey address; the AI customer replies, Caira reads the reply, and a low score starts an Airis evaluation; the Caira screen opens in Live and shows Live surveys only. See `docs/live-ewallet.md` |
+| After 8 | Live parity with the Simulator | Done: every screen serves the Live world only. Customer History (Reopen and Follow-Up in Case Check), Quality and ROI with measured Live figures and a Live human review queue, Gold Cases with a Sutera Pay seed and Switch Demo User in Live, WhatsApp Cost measured from Live chats, and More Chat Actions in Live. See `docs/live-ewallet.md` |
 
 Phases 0 to 8 are the original plan and stay as written. Phase 7 is still verified only against fake servers until `pnpm live:smoke` runs once with a real key (see Open Items).
 
@@ -279,7 +280,8 @@ The 10-minute run: Login, choose Simulator (0:30) · go Available, three chats a
 - Rehearse once on the demo laptop with real Mailpit (`docker compose up -d`) and Wi-Fi off, with all tests passing twice.
 - Re-record the backup video, including the reply consolidation walk.
 - Decide whether the Quality and ROI figures in `packages/scenarios/data/metrics.yaml` stay labelled Simulated Data or are replaced with real figures.
-- Live still lacks the Quality and ROI and Gold Cases screens and a review queue for Live evaluations sent to a human reviewer, customer history (so Case Check is always New Case), WhatsApp cost tracking and the More Chat Actions menu.
+- Live: Draft With Airis on a Live playbook still runs on `AI_PROVIDER`, not `AI_PROVIDER_LIVE`, and its usage row has no chat, so it is not counted against the Live daily budget and can show in the Simulator's Quality and ROI spend. Fixing it needs a world on `ai_usage`.
+- Live: reply consolidation stays off for Live chats, so the Live WhatsApp Cost intervention log is empty in practice. Customer Asks About Another Account is Simulator-only: Sutera Pay has no other accounts to find.
 - Change the Live password and rotate the model key after APICTA.
 
 **Open question:** which Daisy API version should `packages/contracts` mirror? Still for the CTO to confirm; the contracts were built before it was answered.
