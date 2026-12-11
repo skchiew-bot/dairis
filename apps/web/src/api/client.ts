@@ -5,11 +5,11 @@ import {
   GoldCaseRevision, Withdraw, ConfirmPlaybookResponse, PlaybookRun, AssistGoldCase, KnowledgeArticle, PlaybookSubmission, StpFlag, ConfirmPlaybookItem, PlaybookDraftRequest,
   AgentStatusResponse, AgentView, AirisPanel, ChatActionResponse, ChatDetail, ChatList, CloseChatResponse, DisplaySettings, CheckDraftResponse, OpenCaseResponse, DisplaySettingsUpdate, CaseAction, Health, Journey, Meta,
   ChatTimingSettings, SimulatorQuietResponse, AccountSearchResponse, SimulatorAnotherAccountResponse, RevealResponse, SendMessageResponse, Session, WebhookResponse,
-  ApproveRecommendationResponse, CoverageMetrics, EvaluationDetail, EvaluationList, ImprovementsMetrics, MailboxReadResponse, ReviewQueue, ReviewResponse,
+  ApproveRecommendationResponse, QualityCoverage, EvaluationDetail, EvaluationList, QualityImprovements, MailboxReadResponse, QualityReviewQueue, ReviewResponse,
   ArticulateResponse, ArticulatorKeepResponse, ArticulatorQuality, SetWaitingResponse, ChatAuditTrail, NextStepDetails,
   DemoUsers, GoldTaxonomy, GoldSourceList, GoldPrefill, GoldCaseList, GoldCaseDetail, GoldWriteResponse, GoldQueue, PlaybookList, PlaybookDetail, PlaybookDraftResponse,
   type GoldCaseSubmission, type ReviewDecision, type PlaybookContent, 
-  RoutingMetrics, SendSurveyResponse, SpendMetrics, StartEvaluationResponse, SurveyDetailResponse, SurveyInsightsView,
+  QualityRouting, SendSurveyResponse, QualitySpend, StartEvaluationResponse, SurveyDetailResponse, SurveyInsightsView,
   HoldSendResponse, HoldCancelResponse, AdviseDraftResponse, ReplyConsolidationSettings, WaOverview, WaRoi, WaBaseline, WaReconciliation, WaInterventionList, WaLlmCallList, WaServiceMessageList,
   type EvaluationListQuery, type ReviewSubmission, type SendSurvey, type StartEvaluation,
   type ArticulateRequest, type AccountSearch, type AddInquiry, type ChatAction, type CloseChat,  type RevealField, type SendMessage, type SetAgentStatus, type DemoSignIn, type LiveSignIn, type Intervention, type WhatsAppWebhook,
@@ -114,13 +114,13 @@ export const getEvaluation = (id: string) => call(`/v1/evaluations/${enc(id)}`, 
 export const approveRecommendation = (id: string, note?: string) => post(`/v1/evaluations/${enc(id)}/recommendation/approve`, note ? { note } : {}, ApproveRecommendationResponse);
 
 // ---------- Phase 6 routes: reviews and metrics ----------
-export const listReviews = (status: "pending" | "completed" | "all" = "pending") => call(`/v1/reviews${query({ status })}`, { schema: ReviewQueue });
+export const listReviews = (status: "pending" | "completed" | "all" = "pending") => call(`/v1/reviews${query({ status })}`, { schema: QualityReviewQueue });
 export const submitReview = (evaluationId: string, body: ReviewSubmission) => post(`/v1/reviews/${enc(evaluationId)}`, body, ReviewResponse);
-export const getCoverage = () => call("/v1/metrics/coverage", { schema: CoverageMetrics });
+export const getCoverage = () => call("/v1/metrics/coverage", { schema: QualityCoverage });
 /** The API recalculates every figure for the given QA cost per person. React never computes them. */
-export const getSpend = (qaCostPerPersonRm?: number) => call(`/v1/metrics/spend${query({ qaCostPerPersonRm })}`, { schema: SpendMetrics });
-export const getRouting = () => call("/v1/metrics/routing", { schema: RoutingMetrics });
-export const getImprovements = () => call("/v1/metrics/improvements", { schema: ImprovementsMetrics });
+export const getSpend = (qaCostPerPersonRm?: number) => call(`/v1/metrics/spend${query({ qaCostPerPersonRm })}`, { schema: QualitySpend });
+export const getRouting = () => call("/v1/metrics/routing", { schema: QualityRouting });
+export const getImprovements = () => call("/v1/metrics/improvements", { schema: QualityImprovements });
 
 // ---------- Gold Case Management and Playbooks ----------
 export const getDemoUsers = () => call("/v1/auth/demo-users", { schema: DemoUsers });

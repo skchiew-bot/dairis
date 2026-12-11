@@ -28,6 +28,11 @@ export function worldOf(ctx: AppContext, e: Event): "telco" | "ewallet" | undefi
     const row = ctx.db.select({ surveyId: schema.evaluations.surveyId, chatId: schema.evaluations.chatId }).from(schema.evaluations).where(eq(schema.evaluations.id, e.evaluationId)).get();
     return row ? worldOfEvaluation(ctx, row) : undefined;
   }
+  // A review belongs to its evaluation's world (reviewId is the evaluation id), so a Live review never reloads a Simulator screen.
+  if (e.type === "review.completed") {
+    const row = ctx.db.select({ surveyId: schema.evaluations.surveyId, chatId: schema.evaluations.chatId }).from(schema.evaluations).where(eq(schema.evaluations.id, e.reviewId)).get();
+    return row ? worldOfEvaluation(ctx, row) : undefined;
+  }
   return undefined;
 }
 

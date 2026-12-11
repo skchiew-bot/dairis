@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ArticulatorQuality, CalibrationSummary, CoverageMetrics, EvaluationDetail, Event, ImprovementsMetrics, ReviewQueue, ReviewQueueItem, RoutingMetrics, SpendMetrics } from "@dairis/contracts";
+import type { ArticulatorQuality, CalibrationSummary, EvaluationDetail, Event, MeasuredBasis, QualityCoverage, QualityImprovements, QualityReviewQueue, QualityRouting, QualitySpend, ReviewQueueItem } from "@dairis/contracts";
 import { getArticulatorQuality, getCoverage, getEvaluation, getImprovements, getRouting, getSpend, listReviews, submitReview } from "../../api/client";
 import { idle, settle, type Loadable } from "../shared/load";
 
@@ -10,6 +10,9 @@ export const QA_STEP = 500;
 export const QA_DEFAULT = 4500;
 export const inQaRange = (n: number) => Number.isInteger(n) && n >= QA_MIN && n <= QA_MAX;
 
+/** The Live marker on a Quality and ROI response: null for the Simulator's (simulated) figures. */
+export const measuredOf = (d: object | null | undefined): MeasuredBasis | null => (d && "measured" in d ? (d as { measured: MeasuredBasis }).measured : null);
+
 /** Merge a fresh pending list into the cards already on screen: completed cards stay, new pending ones are added. */
 export function mergeQueue(shown: ReviewQueueItem[], fresh: ReviewQueueItem[]): ReviewQueueItem[] {
   const out = shown.flatMap((s) => (s.status !== "pending" ? [s] : fresh.filter((f) => f.id === s.id)));
@@ -19,13 +22,13 @@ export function mergeQueue(shown: ReviewQueueItem[], fresh: ReviewQueueItem[]): 
 
 /** All Quality and ROI data and actions. Every figure comes from the API; React only chooses what to ask for. */
 export function useQuality(tab: string) {
-  const [coverage, setCoverage] = useState<Loadable<CoverageMetrics>>({ state: "loading", data: null });
-  const [spend, setSpend] = useState<Loadable<SpendMetrics>>({ state: "loading", data: null });
-  const [routing, setRouting] = useState<Loadable<RoutingMetrics>>({ state: "loading", data: null });
-  const [improvements, setImprovements] = useState<Loadable<ImprovementsMetrics>>({ state: "loading", data: null });
+  const [coverage, setCoverage] = useState<Loadable<QualityCoverage>>({ state: "loading", data: null });
+  const [spend, setSpend] = useState<Loadable<QualitySpend>>({ state: "loading", data: null });
+  const [routing, setRouting] = useState<Loadable<QualityRouting>>({ state: "loading", data: null });
+  const [improvements, setImprovements] = useState<Loadable<QualityImprovements>>({ state: "loading", data: null });
   const [articulator, setArticulator] = useState<Loadable<ArticulatorQuality>>({ state: "loading", data: null });
   const [voice, setVoice] = useState<Loadable<EvaluationDetail>>(idle());
-  const [queue, setQueue] = useState<Loadable<ReviewQueue>>(idle());
+  const [queue, setQueue] = useState<Loadable<QualityReviewQueue>>(idle());
   const [cards, setCards] = useState<ReviewQueueItem[]>([]);
   const [calibration, setCalibration] = useState<CalibrationSummary | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
@@ -45,7 +48,7 @@ export function useQuality(tab: string) {
     const r = await getSpend(qaRef.current);
     if (n !== seq.current.spend) return;
     setSpend((p) => settle(r, p));
-    if (r.ok && qaRef.current === undefined) setQaState(r.data.qaCostPerPersonRm);
+    if (r.ok && qaRef.current === undefined && "qaCostPerPersonRm" in r.data) setQaState(r.data.qaCostPerPersonRm);
     setRecalculating(false);
   }, []);
   const loadRouting = useCallback(async () => { const r = await getRouting(); setRouting((p) => settle(r, p)); }, []);
