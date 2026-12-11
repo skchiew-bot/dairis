@@ -322,3 +322,35 @@ export const replyInterventions = sqliteTable("reply_interventions", {
   finalText: text("final_text"),
   messagesAvoided: integer("messages_avoided").notNull().default(0),
 });
+
+// ---------- Live WhatsApp cost (docs/live-ewallet.md "WhatsApp Cost"). Measured Live (ewallet) traffic only, kept apart from the telco history. Append-only: triggers in ./ddl.ts. ----------
+
+/** One row per outbound service message on a Live chat (agent or Airis), metered like wa_service_messages. month is the send's month in Malaysia time. */
+export const ewalletWaServiceMessages = sqliteTable("ewallet_wa_service_messages", {
+  id: text("id").primaryKey(),
+  at: text("at").notNull(),
+  month: text("month").notNull(),
+  numberId: text("number_id").notNull(),
+  queue: text("queue").notNull(),
+  conversationId: text("conversation_id").notNull(),
+  sender: text("sender", { enum: ["agent", "airis", "bot"] }).notNull(),
+  text: text("text").notNull(),
+  avoidableRule: text("avoidable_rule"),
+  charged: integer("charged", { mode: "boolean" }).notNull(),
+});
+
+/** The intervention log for Live chats (held and consolidated sends), the same columns as reply_interventions. */
+export const ewalletReplyInterventions = sqliteTable("ewallet_reply_interventions", {
+  id: text("id").primaryKey(),
+  at: text("at").notNull(),
+  chatId: text("chat_id").notNull(),
+  queue: text("queue").notNull(),
+  numberId: text("number_id").notNull(),
+  actorType: text("actor_type", { enum: ["agent", "airis", "bot"] }).notNull(),
+  actorId: text("actor_id").notNull(),
+  kind: text("kind").notNull(),
+  rule: text("rule"),
+  originals: text("originals").notNull().default("[]"),
+  finalText: text("final_text"),
+  messagesAvoided: integer("messages_avoided").notNull().default(0),
+});

@@ -1987,3 +1987,70 @@ export type AuditTrailRow = z.infer<typeof AuditTrailRow>;
 /** GET /v1/chats/{id}/audit: newest first, at most 60 rows. Reading it writes no audit row. */
 export const ChatAuditTrail = z.object({ chatId: z.string(), rows: z.array(AuditTrailRow).max(60) });
 export type ChatAuditTrail = z.infer<typeof ChatAuditTrail>;
+
+// ---------- Live WhatsApp cost ----------
+// docs/live-ewallet.md "WhatsApp Cost". The WhatsApp Cost routes serve the session's world. A Live (ewallet) session gets these shapes,
+// built only from measured Live traffic: no simulated history, no locked baseline, no invoice. The log lists keep their telco shapes.
+
+/** One measured month of Live traffic on the Sutera Pay business number. */
+export const WaLiveMonth = z.object({
+  month: z.string(), // "2026-12", Malaysia time
+  monthLabel: z.string(), // "Dec 2026"
+  conversations: z.number().int().nonnegative(),
+  serviceMessages: z.number().int().nonnegative(),
+  repliesPerConversation: z.number().nonnegative(),
+  avoidableReplies: z.number().int().nonnegative(),
+  avoidableRate: z.number().min(0).max(1),
+  messagesAvoided: z.number().int().nonnegative(),
+  freeAllowance: z.number().int().nonnegative(),
+  freeUsed: z.number().int().nonnegative(),
+  charged: z.number().int().nonnegative(),
+  chargingActive: z.boolean(),
+  metaCostRm: z.number().nonnegative(),
+  llm: z.object({ calls: z.number().int().nonnegative(), cacheHits: z.number().int().nonnegative(), tokensIn: z.number().int().nonnegative(), tokensOut: z.number().int().nonnegative(), tokensCached: z.number().int().nonnegative(), costRm: z.number().nonnegative(), costPerConversationRm: z.number().nonnegative() }),
+});
+export type WaLiveMonth = z.infer<typeof WaLiveMonth>;
+
+/** GET /v1/whatsapp-cost/overview in a Live session. months is empty until a Live reply has been sent. */
+export const WaLiveOverview = z.object({
+  world: z.literal("ewallet"),
+  measured: z.literal(true),
+  rateRm: z.number(),
+  freeAllowance: z.number().int(),
+  numbers: z.array(BusinessNumber),
+  queues: z.array(z.string()),
+  queue: z.string().nullable(),
+  months: z.array(WaLiveMonth),
+  /** What the figures are, in sentence case, for the caption. */
+  source: z.string(),
+  /** Why there is no baseline, saving or payback in Live. */
+  noBaseline: z.string(),
+  /** Shown when months is empty. */
+  empty: z.string(),
+});
+export type WaLiveOverview = z.infer<typeof WaLiveOverview>;
+
+/** GET /v1/whatsapp-cost/roi in a Live session: measured spend only. No saving, payback or break-even without a baseline. */
+export const WaLiveRoi = z.object({
+  world: z.literal("ewallet"),
+  measured: z.literal(true),
+  baseline: z.null(),
+  note: z.string(),
+  lines: z.array(z.object({ key: z.enum(["service_messages", "messages_avoided", "meta_cost", "llm_spend"]), label: z.string(), value: z.number(), valueLabel: z.string(), drill: WaDrill.nullable() })),
+  monthly: z.array(z.object({ month: z.string(), monthLabel: z.string(), serviceMessages: z.number().int(), messagesAvoided: z.number().int(), metaCostRm: z.number(), llmSpendRm: z.number() })),
+});
+export type WaLiveRoi = z.infer<typeof WaLiveRoi>;
+
+/** GET /v1/whatsapp-cost/baseline in a Live session. PUT is refused with 409 and audited. */
+export const WaLiveBaseline = z.object({ world: z.literal("ewallet"), locked: z.literal(false), baseline: z.null(), note: z.string() });
+export type WaLiveBaseline = z.infer<typeof WaLiveBaseline>;
+
+/** GET /v1/whatsapp-cost/reconciliation in a Live session: our measured charged count. There is no provider invoice for Live. */
+export const WaLiveReconciliation = z.object({
+  world: z.literal("ewallet"),
+  measured: z.literal(true),
+  note: z.string(),
+  rows: z.array(z.object({ month: z.string(), monthLabel: z.string(), numberId: z.string(), counted: z.number().int().nonnegative(), countedRm: z.number().nonnegative(), status: z.literal("no_invoice"), statusLabel: z.string() })),
+});
+export type WaLiveReconciliation = z.infer<typeof WaLiveReconciliation>;
+
