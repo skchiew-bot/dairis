@@ -92,7 +92,7 @@ test("The survey email comes from the Live address, then the AI customer answers
 test("Caira Survey Insights is in the Live header, Quality and ROI and Gold Cases are not, and only Live surveys show", async () => {
   const nav = page.getByRole("navigation", { name: "Screens" });
   await expect(nav.getByRole("link", { name: "Caira Survey Insights", exact: true })).toBeVisible();
-  for (const gone of ["Quality and ROI", "Gold Cases"]) await expect(nav.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
+  for (const shown of ["Quality and ROI", "Gold Cases"]) await expect(nav.getByRole("link", { name: shown, exact: true })).toBeVisible();
   await goTo(page, "Caira Survey Insights");
   await expect(page.getByText("AI Customers · Simulated", { exact: true })).toBeVisible();
   await expect(page.getByText("Simulated Data", { exact: true })).toHaveCount(0);

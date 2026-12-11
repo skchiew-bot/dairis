@@ -37,8 +37,8 @@ export function ScreenHeader({ children }: { children?: ReactNode }) {
   const path = usePath();
   const session = useSession();
   const live = session?.world === "ewallet";
-  // Live shows the Workbench and Caira Survey Insights; Quality and ROI, and Gold Cases are simulation screens for now.
-  const nav = live ? NAV.filter((n) => n.to === "/workbench" || n.to === "/survey") : NAV;
+  // Live shows every screen; each one serves the Live world only.
+  const nav = NAV;
   return (
     <AppHeader nav={
       <nav aria-label="Screens" style={{ display: "flex", gap: 6, alignItems: "center" }}>

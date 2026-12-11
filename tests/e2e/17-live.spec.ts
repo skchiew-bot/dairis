@@ -73,7 +73,7 @@ test("The right password opens the Workbench: AI Customers pill, Workbench and C
   const nav = live.getByRole("navigation", { name: "Screens" });
   await expect(nav.getByRole("link", { name: "Workbench", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Caira Survey Insights", exact: true })).toBeVisible();
-  for (const gone of ["Quality and ROI", "Gold Cases"]) await expect(nav.getByRole("link", { name: gone, exact: true })).toHaveCount(0);
+  for (const shown of ["Quality and ROI", "Gold Cases"]) await expect(nav.getByRole("link", { name: shown, exact: true })).toBeVisible();
   await expect(live.getByTestId("queue-label")).toHaveText("Sutera Pay Care");
   // The sign-in password never reaches the API bar.
   await expect(live.getByText(LIVE_PASSWORD)).toHaveCount(0);
