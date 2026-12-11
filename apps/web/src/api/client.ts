@@ -4,7 +4,7 @@ import {
   SignOutResponse,
   GoldCaseRevision, Withdraw, ConfirmPlaybookResponse, PlaybookRun, AssistGoldCase, KnowledgeArticle, PlaybookSubmission, StpFlag, ConfirmPlaybookItem, PlaybookDraftRequest,
   AgentStatusResponse, AgentView, AirisPanel, ChatActionResponse, ChatDetail, ChatList, CloseChatResponse, DisplaySettings, CheckDraftResponse, OpenCaseResponse, DisplaySettingsUpdate, CaseAction, Health, Journey, Meta,
-  ChatTimingSettings, SimulatorQuietResponse, AccountSearchResponse, SimulatorAnotherAccountResponse, RevealResponse, SendMessageResponse, Session, WebhookResponse,
+  ChatTimingSettings, SimulatorQuietResponse, LiveQuietResponse, LiveDemoDraftResponse, type LiveDemoDraftKind, AccountSearchResponse, SimulatorAnotherAccountResponse, RevealResponse, SendMessageResponse, Session, WebhookResponse,
   ApproveRecommendationResponse, CoverageMetrics, EvaluationDetail, EvaluationList, ImprovementsMetrics, MailboxReadResponse, ReviewQueue, ReviewResponse,
   ArticulateResponse, ArticulatorKeepResponse, ArticulatorQuality, SetWaitingResponse, ChatAuditTrail, NextStepDetails,
   DemoUsers, GoldTaxonomy, GoldSourceList, GoldPrefill, GoldCaseList, GoldCaseDetail, GoldWriteResponse, GoldQueue, PlaybookList, PlaybookDetail, PlaybookDraftResponse,
@@ -87,6 +87,10 @@ export const getChatTiming = () => call("/v1/settings/chat-timing", { schema: Ch
 export const putChatTiming = (s: Partial<z.infer<typeof ChatTimingSettings>>) => call("/v1/settings/chat-timing", { method: "PUT", body: s, schema: ChatTimingSettings });
 /** Demo control, Simulator mode only: while quiet the simulator sends no customer replies for this chat. */
 export const setCustomerQuiet = (id: string, quiet: boolean) => post(`/v1/simulator/chats/${enc(id)}/quiet`, { quiet }, SimulatorQuietResponse);
+/** Live More Chat Actions (docs/live-ewallet.md): the AI customer stops or starts replying; on Replies Again the API has the customer answer what was left unanswered. */
+export const setLiveCustomerQuiet = (id: string, quiet: boolean) => post(`/v1/live/chats/${enc(id)}/quiet`, { quiet }, LiveQuietResponse);
+/** Live More Chat Actions: the persona's technical or incomplete reply draft (live-ewallet.yaml), for the reply box. */
+export const getLiveDemoDraft = (id: string, kind: LiveDemoDraftKind) => post(`/v1/live/chats/${enc(id)}/demo-draft`, { kind }, LiveDemoDraftResponse);
 export const putSettings = (s: z.infer<typeof DisplaySettingsUpdate>) => call("/v1/settings", { method: "PUT", body: s, schema: DisplaySettings });
 
 // ---------- Workbench Option 1 routes ----------

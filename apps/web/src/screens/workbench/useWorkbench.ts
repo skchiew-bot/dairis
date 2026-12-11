@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AirisPanel, ArticulatedSend, Event, Journey } from "@dairis/contracts";
-import { addInquiry, keepArticulator, askAboutAnotherAccount, chatAction, getAgent, selectInquiry, getReplyConsolidation, holdCancel, holdSend, closeChat, getAirisPanel, getChat, getJourney, listChats, setCustomerQuiet, openCase, revealField, sendMessage, setAgentStatus, setWaiting } from "../../api/client";
+import { addInquiry, keepArticulator, askAboutAnotherAccount, chatAction, getAgent, selectInquiry, getReplyConsolidation, holdCancel, holdSend, closeChat, getAirisPanel, getChat, getJourney, listChats, setCustomerQuiet, setLiveCustomerQuiet, getLiveDemoDraft, openCase, revealField, sendMessage, setAgentStatus, setWaiting } from "../../api/client";
 import type { ChatDetailT, ChatSummaryT, CloseReason, FieldName, SendMessageResponseT } from "../../api/types";
+import { getSession } from "../../api/session";
 
 export type Loadable<T> = { state: "idle" | "loading" | "ready" | "unavailable" | "error"; data: T | null; error?: string };
 const idle = <T,>(): Loadable<T> => ({ state: "idle", data: null });
@@ -250,12 +251,12 @@ export function useWorkbench(agentId: string) {
     void loadChats();
   };
 
-  /** Demo control (Simulator mode): the customer stops or starts replying. */
+  /** Demo control: the customer stops or starts replying. A Live session uses the Live route (the AI customer); Simulator mode is unchanged. */
   const setQuiet = async (quiet: boolean) => {
     const id = selected.current;
     if (!id) return;
     setBusy(true);
-    const r = await setCustomerQuiet(id, quiet);
+    const r = getSession()?.world === "ewallet" ? await setLiveCustomerQuiet(id, quiet) : await setCustomerQuiet(id, quiet);
     setBusy(false);
     note(r);
     refreshSelected();
@@ -341,5 +342,14 @@ export function useWorkbench(agentId: string) {
     void loadChats();
   };
 
-  return { finder, openFinder, closeFinder, chooseInquiry, addFoundInquiry, askAnother, chats, chatsError, chatsNotice, caseState, view, setView, tick, recommendationUpdated: selectedId ? !!fresh[selectedId] : false, setPanelData: (p: AirisPanel) => setPanel({ state: "ready", data: p }), openCaseAction, retryInbox, retryConversation, retryAiris, selectedId, select: setSelectedId, detail, panel, journey, agent, revealed, revealNote, actionNote, busy, onEvent, refreshAll, toggleStatus, send, keepMine, setWaitingOn, waitingNote, sendHeldNow, editHeld, debounceSeconds, act, close, setQuiet, reveal };
+  /** Live More Chat Actions: the persona's technical or incomplete draft from the API, or null when the call failed (the note says why). */
+  const liveDraft = async (kind: "technical" | "incomplete"): Promise<string | null> => {
+    const id = selected.current;
+    if (!id) return null;
+    const r = await getLiveDemoDraft(id, kind);
+    note(r);
+    return r.ok ? r.data.text : null;
+  };
+
+  return { liveDraft, finder, openFinder, closeFinder, chooseInquiry, addFoundInquiry, askAnother, chats, chatsError, chatsNotice, caseState, view, setView, tick, recommendationUpdated: selectedId ? !!fresh[selectedId] : false, setPanelData: (p: AirisPanel) => setPanel({ state: "ready", data: p }), openCaseAction, retryInbox, retryConversation, retryAiris, selectedId, select: setSelectedId, detail, panel, journey, agent, revealed, revealNote, actionNote, busy, onEvent, refreshAll, toggleStatus, send, keepMine, setWaitingOn, waitingNote, sendHeldNow, editHeld, debounceSeconds, act, close, setQuiet, reveal };
 }

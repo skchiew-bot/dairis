@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { AirisPanel, Meta, SendMessageResponse, SpendMetrics } from "@dairis/contracts";
@@ -10,7 +10,7 @@ import { AnthropicAirisModel } from "./ai/anthropic.js";
 import { OpenAiAirisModel } from "./ai/openai.js";
 import { costRm } from "./ai/prices.js";
 import { EmotionOut, MessageCheckOut } from "./ai/types.js";
-import { makeTestApp, PHONES, waPayload } from "./testing.js";
+import { freshDb, makeTestApp, PHONES, waPayload } from "./testing.js";
 import type { App } from "./app.js";
 import type { AppEnv } from "./context.js";
 
@@ -94,6 +94,9 @@ const fake = async (kind: "anthropic" | "openai", respond?: Fake["respond"]) => 
   fakes.push(f);
   return f;
 };
+// The demo seed is built once per file, so the first test (the OpenAI adapter) does not pay for it against its own 5 s limit on a busy machine.
+beforeAll(() => { freshDb(); }, 120_000);
+
 const appWith = async (env: AppEnv) => {
   const a = await makeTestApp({ AIRIS_AUTO_DELAY_MS: 0, AI_RETRY_DELAY_MS: 0, ...env });
   apps.push(a);

@@ -29,6 +29,7 @@ import { LiveArrivals } from "./live/arrivals.js";
 import { makeEnrich } from "./live/enrich.js";
 import { livePersonaScenarios } from "./live/world.js";
 import { liveRoutes } from "./routes/live.js";
+import { liveActionRoutes } from "./routes/liveActions.js";
 import { Engine } from "./airis/engine.js";
 
 export type App = FastifyInstance & { ctx: AppContext };
@@ -132,6 +133,7 @@ export async function buildApp(opts: BuildOptions = {}): Promise<App> {
   await app.register(goldCaseRoutes, ctx);
   await app.register(playbookRoutes, ctx);
   await app.register(liveRoutes, ctx);
+  await app.register(liveActionRoutes, ctx);
   await app.register(eventRoutes, ctx);
 
   app.addHook("onClose", async () => {

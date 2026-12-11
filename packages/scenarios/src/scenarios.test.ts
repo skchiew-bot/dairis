@@ -219,8 +219,9 @@ describe("articulator.yaml (docs/articulator.md section 2)", () => {
     expect(a.moodAdvice.Frustrated).toBe("Start with a sorry");
   });
 
-  it("holds about twenty glossary terms with plain words, matched on whole words", () => {
-    expect(a.glossary).toHaveLength(20);
+  it("holds twenty telco glossary terms and seven Sutera Pay ones with plain words, matched on whole words", () => {
+    expect(a.glossary).toHaveLength(27);
+    expect(a.glossary.find((g) => g.term === "mule account")!.plain).toBe("account that scammers use");
     expect(a.glossary.find((g) => g.term === "ONT")!.plain).toBe("the white fibre box");
     expect(findAll("Reset the ONT and the FONT", a.glossary.map((g) => g.term)).map((f) => f.term)).toEqual(["ONT"]);
     expect(hasPhrase("Sorry, what is an ONT?", a.confusionPhrases)).toBe(true);

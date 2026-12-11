@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateIdentity, identityIssues, liveIssues, liveScenario, loadScenarios, matchArticles, pickPersona, type Taken } from "./index";
+import { findAll, generateIdentity, identityIssues, liveIssues, nextStepMissing, liveScenario, loadScenarios, matchArticles, pickPersona, type Taken } from "./index";
 
 /** A small seeded random number generator, so the tests repeat. */
 const seeded = (seed: number) => () => {
@@ -64,6 +64,20 @@ describe("Live mode data (Sutera Pay, fictional)", () => {
     expect(survey.ask).toContain("Sutera Pay");
     expect(`${survey.ask} ${survey.heldReason} ${survey.sent}`).not.toMatch(/kirana/i);
     expect(liveIssues(s.live, s.kb)).toEqual([]);
+  });
+
+  it("gives every persona a technical draft for More Chat Actions: Hard to Follow, next step covered, no promise, never the incomplete draft", () => {
+    const terms = s.articulator.glossary.map((g) => g.term);
+    for (const p of s.live.personas) {
+      expect(findAll(p.technicalDraft, terms).length, p.id).toBeGreaterThanOrEqual(s.articulator.fit.hardAt);
+      expect(nextStepMissing(p.technicalDraft, p.nextStep), p.id).toBe(false);
+      expect(p.technicalDraft, p.id).not.toMatch(/\b(guarantee[ds]?|promise[ds]?|100\s?%)/i);
+      expect(p.technicalDraft, p.id).not.toBe(p.nextStep.demoDraft);
+      expect(p.technicalDraft, p.id).not.toMatch(/kirana/i);
+    }
+    // A broken draft is reported by liveIssues.
+    const broken = { ...s.live, personas: s.live.personas.map((p, i) => (i === 0 ? { ...p, technicalDraft: p.nextStep.demoDraft } : p)) };
+    expect(liveIssues(broken, s.kb).join(" ")).toContain("abusive_unauthorised technicalDraft must cover the next step");
   });
 
   it("has name pools for 40 or more unique customers", () => {

@@ -43,6 +43,14 @@ glossary:
   - { term: DNS, plain: the internet address setting }
   - { term: provisioning, plain: setting up }
   - { term: port-out, plain: moving your number out }
+  # Sutera Pay (Live mode) terms: each Live persona's technicalDraft in live-ewallet.yaml uses at least two of them.
+  - { term: MCC, plain: the shop type code }
+  - { term: acquirer, plain: the shop’s bank }
+  - { term: ledger, plain: wallet record }
+  - { term: settlement, plain: the money going through }
+  - { term: liveness check, plain: selfie check }
+  - { term: device binding, plain: link between your wallet and your phone }
+  - { term: mule account, plain: account that scammers use }
 
 confusionPhrases: [huh, what is, what’s, what does, what do you mean, don’t understand, dont understand, not sure what, sorry what, apa itu, apa maksud, tak faham, maksudnya]
 understoodPhrases: [ok, okay, got it, done, found it, thanks, thank you, works, noted, faham, dah, baik, finally]

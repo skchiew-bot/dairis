@@ -3,7 +3,7 @@ import { schema } from "@dairis/db";
 import { CustomerTurnResponse } from "@dairis/contracts";
 import { PlayCustomerOut } from "../ai/types.js";
 import { recentTranscript } from "../airis/check.js";
-import { stateOf } from "../airis/state.js";
+import { patchState, stateOf } from "../airis/state.js";
 import { redact, writeAudit } from "../audit/index.js";
 import { HttpError, type AppContext } from "../context.js";
 import { playCustomerInput } from "./arrivals.js";
@@ -35,7 +35,11 @@ export async function liveCustomerTurn(ctx: AppContext, chat: typeof schema.chat
   const persona = livePersonaOf(ctx, chat.scenarioId);
   if (!sc || !persona) throw new HttpError(409, "This chat has no scenario persona");
   const state = stateOf(chat);
-  if (state.quiet) throw new HttpError(409, "This customer has gone quiet");
+  if (state.quiet) {
+    // Customer Goes Quiet (Demo): the reply is owed, and Customer Replies Again (Demo) gives it (live/moreActions.ts).
+    if (!state.liveQuietOwed) patchState(ctx.db, chat.id, { liveQuietOwed: true });
+    throw new HttpError(409, "This customer has gone quiet");
+  }
   const turns = customerTurns(ctx, chat.id);
 
   let text: string;

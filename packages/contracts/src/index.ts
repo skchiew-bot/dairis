@@ -1987,3 +1987,23 @@ export type AuditTrailRow = z.infer<typeof AuditTrailRow>;
 /** GET /v1/chats/{id}/audit: newest first, at most 60 rows. Reading it writes no audit row. */
 export const ChatAuditTrail = z.object({ chatId: z.string(), rows: z.array(AuditTrailRow).max(60) });
 export type ChatAuditTrail = z.infer<typeof ChatAuditTrail>;
+
+// ---------- Live More Chat Actions ----------
+
+/**
+ * POST /v1/live/chats/{id}/quiet (Live sessions only; 403 in Simulator mode, which keeps POST /v1/simulator/chats/{id}/quiet).
+ * Customer Goes Quiet (Demo) and Customer Replies Again (Demo) for an AI customer: while quiet the customer neither replies nor chases.
+ * Audited live.customer_quiet.
+ */
+export const LiveQuiet = z.object({ quiet: z.boolean() });
+/** replied: on Customer Replies Again, the customer answered what was left unanswered while they were quiet (through the WhatsApp webhook). */
+export const LiveQuietResponse = z.object({ chatId: z.string(), quiet: z.boolean(), replied: z.boolean() });
+export type LiveQuietResponse = z.infer<typeof LiveQuietResponse>;
+
+/** The presenter drafts Live offers: a technical reply (for the Articulator AI) and an incomplete reply (for No Next Step). */
+export const LiveDemoDraftKind = z.enum(["technical", "incomplete"]);
+export type LiveDemoDraftKind = z.infer<typeof LiveDemoDraftKind>;
+/** POST /v1/live/chats/{id}/demo-draft (Live sessions only): the persona's draft from live-ewallet.yaml, for the reply box. Audited live.demo_draft. */
+export const LiveDemoDraft = z.object({ kind: LiveDemoDraftKind });
+export const LiveDemoDraftResponse = z.object({ chatId: z.string(), kind: LiveDemoDraftKind, text: z.string().min(1) });
+export type LiveDemoDraftResponse = z.infer<typeof LiveDemoDraftResponse>;
